@@ -7,6 +7,7 @@ import {
   type PlatformNotification,
   type PlatformNotificationKind,
 } from "../lib/notificationsStore";
+import { ChatMessageText } from "./ChatMessageText";
 import { PlatformSection } from "./PlatformSection";
 
 const KIND_EMOJI: Record<PlatformNotification["kind"], string> = {
@@ -178,6 +179,11 @@ export function NotificationsPanel() {
                   {PLATFORM_LABEL[n.platform]}
                 </span>{" "}
                 {KIND_EMOJI[n.kind]} {n.text}
+                {n.message && (
+                  <>
+                    : "<ChatMessageText text={n.message} fragments={n.messageFragments} />"
+                  </>
+                )}
               </span>
             </li>
           ))}

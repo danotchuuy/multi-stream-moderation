@@ -182,6 +182,18 @@ type youtubeMembershipDTO struct {
 	Timestamp   int64  `json:"timestamp"`
 }
 
+// youtubeUserBannedDTO is a chatter being banned (hidden permanently)
+// or timed out (DurationSeconds > 0) by any moderator, on YouTube
+// itself or through this app. ID is the ban event's own item ID, not a
+// chat message's.
+type youtubeUserBannedDTO struct {
+	ID              string `json:"id"`
+	ChannelID       string `json:"channelId"`
+	DisplayName     string `json:"displayName"`
+	DurationSeconds int64  `json:"durationSeconds,omitempty"`
+	Timestamp       int64  `json:"timestamp"`
+}
+
 func youtubeItemTimestamp(snippet *youtubepb.LiveChatMessageSnippet) int64 {
 	if parsed, err := time.Parse(time.RFC3339, snippet.GetPublishedAt()); err == nil {
 		return parsed.UnixMilli()
@@ -280,6 +292,24 @@ func youtubeChatEventFromItem(item *youtubepb.LiveChatMessage) (ev youtubeChatEv
 			Comment:     details.GetUserComment(),
 			Timestamp:   youtubeItemTimestamp(snippet),
 		}), true
+
+	case youtubepb.LiveChatMessageSnippet_TypeWrapper_USER_BANNED_EVENT:
+		details := snippet.GetUserBannedDetails()
+		banned := details.GetBannedUserDetails()
+		if banned.GetChannelId() == "" {
+			// Nothing to match the user's messages against.
+			return ev, false
+		}
+		dto := youtubeUserBannedDTO{
+			ID:          item.GetId(),
+			ChannelID:   banned.GetChannelId(),
+			DisplayName: banned.GetDisplayName(),
+			Timestamp:   youtubeItemTimestamp(snippet),
+		}
+		if details.GetBanType() == youtubepb.LiveChatUserBannedMessageDetails_BanTypeWrapper_TEMPORARY {
+			dto.DurationSeconds = int64(details.GetBanDurationSeconds())
+		}
+		return newYouTubeChatEvent("userbanned", dto), true
 	}
 	return ev, false
 }

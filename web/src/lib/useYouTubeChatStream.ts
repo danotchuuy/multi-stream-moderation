@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { YouTubeChatMessage } from "./youtubeApi";
+import { formatDuration } from "./formatTime";
 import { clearNotifications, pushNotification } from "./notificationsStore";
 
 const MAX_MESSAGES = 1000;
@@ -54,6 +55,17 @@ type MembershipEvent = {
   timestamp: number;
 };
 
+/** A chatter banned or timed out (durationSeconds set) by any
+ * moderator, here or on YouTube itself. See youtubeUserBannedDTO in
+ * internal/server/youtube_stream.go. */
+type UserBannedEvent = {
+  id: string;
+  channelId: string;
+  displayName: string;
+  durationSeconds?: number;
+  timestamp: number;
+};
+
 function describeMembership(m: MembershipEvent): string {
   const name = m.displayName || "Someone";
   const level = m.level ? ` (${m.level})` : "";
@@ -81,11 +93,11 @@ function pushCapped(
  * ended, access revoked, bad ID) closes the EventSource — otherwise it
  * would auto-reconnect every few seconds and re-open a doomed
  * streamList call each time, burning API quota — and calls onFatal.
- * Unlike Twitch's
- * CLEARMSG/Kick's webhook ban events, YouTube gives this app no signal
- * when a message is deleted or a user banned elsewhere, so — like
- * Kick's message deletion — `markDeleted` lets the caller reflect only
- * its own successful actions. */
+ * A ban or timeout by any moderator arrives as a "userbanned" event,
+ * which strikes out that user's messages and adds an inline notice. A
+ * single message deleted elsewhere sends this app no signal, though, so
+ * — like Kick's message deletion — `markDeleted` lets the caller
+ * reflect only its own successful deletes. */
 export function useYouTubeChatStream(
   liveChatId: string | null,
   onFatal?: () => void,
@@ -189,6 +201,39 @@ export function useYouTubeChatStream(
         channel: liveChatId,
         text: describeMembership(m),
         timestamp: m.timestamp || Date.now(),
+      });
+    });
+
+    source.addEventListener("userbanned", (event) => {
+      const ban = JSON.parse((event as MessageEvent).data) as UserBannedEvent;
+      const noticeId = `ban-${ban.id}`;
+      setMessages((prev) => {
+        // The hub replays its backlog on reconnect; a ban already shown
+        // has already struck out everything it applies to.
+        if (prev.some((m) => m.id === noticeId)) return prev;
+
+        // Only messages from before the ban: on a replay, anything the
+        // user sent after a timeout expired comes later and stays intact.
+        const withDeletions = prev.map((m) =>
+          !m.system && m.channelId === ban.channelId && m.timestamp <= ban.timestamp
+            ? { ...m, deleted: true }
+            : m,
+        );
+        const name = ban.displayName || "a chatter";
+        return pushCapped(withDeletions, {
+          id: noticeId,
+          text: ban.durationSeconds
+            ? `${name} was timed out for ${formatDuration(ban.durationSeconds)}`
+            : `${name} was banned`,
+          displayName: "",
+          channelId: "",
+          profileImage: "",
+          mod: false,
+          subscriber: false,
+          broadcaster: false,
+          timestamp: ban.timestamp || Date.now(),
+          system: true,
+        });
       });
     });
 

@@ -114,3 +114,50 @@ func TestYouTubeChatEventFromItemMemberships(t *testing.T) {
 		}
 	}
 }
+
+func TestYouTubeChatEventFromItemUserBanned(t *testing.T) {
+	banItem := func(banType youtubepb.LiveChatUserBannedMessageDetails_BanTypeWrapper_BanType, seconds uint64, channelID string) *youtubepb.LiveChatMessage {
+		details := &youtubepb.LiveChatUserBannedMessageDetails{
+			BannedUserDetails: &youtubepb.ChannelProfileDetails{
+				ChannelId:   proto.String(channelID),
+				DisplayName: proto.String("Troll"),
+			},
+			BanType: banType.Enum(),
+		}
+		if seconds > 0 {
+			details.BanDurationSeconds = proto.Uint64(seconds)
+		}
+		return youtubeTestItem("ban1", &youtubepb.LiveChatMessageSnippet{
+			Type:             youtubepb.LiveChatMessageSnippet_TypeWrapper_USER_BANNED_EVENT.Enum(),
+			DisplayedContent: &youtubepb.LiveChatMessageSnippet_UserBannedDetails{UserBannedDetails: details},
+		})
+	}
+	decode := func(item *youtubepb.LiveChatMessage) youtubeUserBannedDTO {
+		t.Helper()
+		ev, ok := youtubeChatEventFromItem(item)
+		if !ok || ev.Name != "userbanned" {
+			t.Fatalf("got (%q, %v), want a userbanned event", ev.Name, ok)
+		}
+		var got youtubeUserBannedDTO
+		if err := json.Unmarshal(ev.Data, &got); err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+
+	// The banned user comes from the ban details, not the item's author.
+	timeout := decode(banItem(youtubepb.LiveChatUserBannedMessageDetails_BanTypeWrapper_TEMPORARY, 300, "UCtroll"))
+	want := youtubeUserBannedDTO{ID: "ban1", ChannelID: "UCtroll", DisplayName: "Troll", DurationSeconds: 300, Timestamp: 1794686400000}
+	if timeout != want {
+		t.Errorf("timeout: got %+v, want %+v", timeout, want)
+	}
+
+	permanent := decode(banItem(youtubepb.LiveChatUserBannedMessageDetails_BanTypeWrapper_PERMANENT, 0, "UCtroll"))
+	if permanent.DurationSeconds != 0 {
+		t.Errorf("permanent: DurationSeconds = %d, want 0", permanent.DurationSeconds)
+	}
+
+	if _, ok := youtubeChatEventFromItem(banItem(youtubepb.LiveChatUserBannedMessageDetails_BanTypeWrapper_PERMANENT, 0, "")); ok {
+		t.Error("a ban with no channel ID should be dropped")
+	}
+}

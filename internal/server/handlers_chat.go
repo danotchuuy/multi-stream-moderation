@@ -186,6 +186,9 @@ type watchStreakDTO struct {
 	DisplayName string `json:"displayName"`
 	Streak      int    `json:"streak"`
 	Message     string `json:"message,omitempty"`
+	// Fragments breaks Message down for rendering its emotes inline;
+	// omitted when the message has none.
+	Fragments []chatFragmentDTO `json:"fragments,omitempty"`
 }
 
 // giftSubDTO mirrors a gift-sub event — a Twitch channel.chat.notification
@@ -215,6 +218,8 @@ type subDTO struct {
 	// their resub notice; only ever populated for a resub (IsResub),
 	// never a brand-new "sub".
 	Message string `json:"message,omitempty"`
+	// Fragments breaks Message down for rendering its emotes inline.
+	Fragments []chatFragmentDTO `json:"fragments,omitempty"`
 }
 
 // cheerDTO mirrors a channel.cheer notification: a viewer cheered
@@ -459,6 +464,7 @@ func (s *Server) handleChatStream(w http.ResponseWriter, r *http.Request) {
 				DisplayName: ev.DisplayName,
 				Streak:      ev.Streak,
 				Message:     ev.Message,
+				Fragments:   twitchFragmentDTOs(ev.Fragments),
 			})
 			flusher.Flush()
 		case n, ok := <-eventSubSession.Notifications():
@@ -605,6 +611,7 @@ func writeTwitchNotification(w http.ResponseWriter, channel string, n twitch.Not
 				StreakMonths: note.Resub.StreakMonths,
 				IsResub:      true,
 				Message:      note.Message.Text,
+				Fragments:    twitchFragmentDTOs(note.Message.Fragments),
 			})
 		}
 

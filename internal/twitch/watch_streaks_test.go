@@ -175,3 +175,36 @@ func TestConnectWatchStreaksRespondsToPing(t *testing.T) {
 		t.Fatal("timed out waiting for PONG reply")
 	}
 }
+
+func TestIRCEmoteFragments(t *testing.T) {
+	// Positions are code points: the leading emoji is one position even
+	// though it's four bytes of UTF-8.
+	got := ircEmoteFragments("😀 Kappa hi LUL Kappa", "25:2-6,15-19/425618:11-13")
+	want := []struct{ typ, text, id string }{
+		{"text", "😀 ", ""},
+		{"emote", "Kappa", "25"},
+		{"text", " hi ", ""},
+		{"emote", "LUL", "425618"},
+		{"text", " ", ""},
+		{"emote", "Kappa", "25"},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("got %d fragments (%+v), want %d", len(got), got, len(want))
+	}
+	for i, w := range want {
+		id := ""
+		if got[i].Emote != nil {
+			id = got[i].Emote.ID
+		}
+		if got[i].Type != w.typ || got[i].Text != w.text || id != w.id {
+			t.Errorf("fragment %d = {%s %q %s}, want {%s %q %s}", i, got[i].Type, got[i].Text, id, w.typ, w.text, w.id)
+		}
+	}
+
+	if f := ircEmoteFragments("no emotes here", ""); f != nil {
+		t.Errorf("empty tag: got %+v, want nil", f)
+	}
+	if f := ircEmoteFragments("short", "25:3-99/x/25:a-b"); f != nil {
+		t.Errorf("malformed/out-of-range tag: got %+v, want nil", f)
+	}
+}

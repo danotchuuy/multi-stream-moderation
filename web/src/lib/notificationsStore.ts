@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import type { ChatFragment } from "./chatDecorations";
 
 const MAX_NOTIFICATIONS = 200;
 
@@ -27,6 +28,12 @@ export type PlatformNotification = {
   kind: PlatformNotificationKind;
   channel: string;
   text: string;
+  /** A chat message the viewer attached to the event (a resub note, a
+   * shared watch-streak message), shown quoted after `text`. Kept
+   * separate, with its fragment breakdown, so the panel can render its
+   * emotes inline the way the chat logs do. */
+  message?: string;
+  messageFragments?: ChatFragment[];
   timestamp: number;
 };
 

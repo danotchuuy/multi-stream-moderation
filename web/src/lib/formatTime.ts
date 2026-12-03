@@ -7,3 +7,11 @@ export function formatClockTime(timestamp: number): string {
     minute: "2-digit",
   });
 }
+
+/** Formats a timeout's length compactly ("45s", "10m", "2h") for a
+ * ban/timeout notice in a chat log. */
+export function formatDuration(seconds: number): string {
+  if (seconds >= 3600) return `${Math.round(seconds / 3600)}h`;
+  if (seconds >= 60) return `${Math.round(seconds / 60)}m`;
+  return `${seconds}s`;
+}

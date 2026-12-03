@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { ChatMessage } from "./api";
 import type { ChatFragment } from "./chatDecorations";
+import { formatDuration } from "./formatTime";
 import { clearNotifications, pushNotification } from "./notificationsStore";
 
 const MAX_MESSAGES = 1000;
@@ -52,6 +53,7 @@ type SubEvent = {
   /** Whatever the resubscriber optionally typed alongside their resub
    * notice; never set for a brand-new sub. */
   message?: string;
+  fragments?: ChatFragment[];
 };
 
 /** A chat message AutoMod is holding for review before it posts —
@@ -84,6 +86,7 @@ type WatchStreakEvent = {
   streak: number;
   /** The chat message the viewer shared with their streak, if any. */
   message?: string;
+  fragments?: ChatFragment[];
 };
 
 /** A Bits cheer — mirrors cheerDTO in internal/server/handlers_chat.go.
@@ -124,12 +127,6 @@ function pushCapped(
   const seq = (list[list.length - 1]?.seq ?? 0) + 1;
   const trimmed = list.length >= MAX_MESSAGES ? list.slice(1) : list;
   return [...trimmed, { ...next, seq }];
-}
-
-function formatDuration(seconds: number): string {
-  if (seconds >= 3600) return `${Math.round(seconds / 3600)}h`;
-  if (seconds >= 60) return `${Math.round(seconds / 60)}m`;
-  return `${seconds}s`;
 }
 
 function formatMonths(months: number): string {
@@ -247,11 +244,10 @@ export function useChatStream(channel: string | null) {
     source.addEventListener("sub", (event) => {
       const sub = JSON.parse((event as MessageEvent).data) as SubEvent;
       const name = sub.displayName || "Someone";
-      const messageText = sub.message ? `: "${sub.message}"` : "";
       const text = sub.isResub
         ? `${name} resubscribed at ${sub.tier} — subscribed for ${formatMonths(sub.months)}${
             sub.streakMonths ? ` (${formatMonths(sub.streakMonths)} streak)` : ""
-          }!${messageText}`
+          }!`
         : `${name} subscribed at ${sub.tier}!`;
       pushNotification({
         id: `sub-${Date.now()}-${sub.displayName}`,
@@ -259,6 +255,8 @@ export function useChatStream(channel: string | null) {
         kind: "sub",
         channel: sub.channel,
         text,
+        message: sub.isResub ? sub.message : undefined,
+        messageFragments: sub.isResub ? sub.fragments : undefined,
         timestamp: Date.now(),
       });
     });
@@ -266,13 +264,14 @@ export function useChatStream(channel: string | null) {
     source.addEventListener("watchstreak", (event) => {
       const streak = JSON.parse((event as MessageEvent).data) as WatchStreakEvent;
       const name = streak.displayName || streak.login || "A viewer";
-      const messageText = streak.message ? `: "${streak.message}"` : "";
       pushNotification({
         id: `watchstreak-${Date.now()}-${streak.login}`,
         platform: "twitch",
         kind: "watchstreak",
         channel: streak.channel,
-        text: `${name} is on a ${streak.streak}-stream watch streak!${messageText}`,
+        text: `${name} is on a ${streak.streak}-stream watch streak!`,
+        message: streak.message,
+        messageFragments: streak.fragments,
         timestamp: Date.now(),
       });
     });

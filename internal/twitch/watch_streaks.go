@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math/rand/v2"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -27,6 +28,10 @@ type WatchStreakEvent struct {
 	// Message is the optional chat message the viewer shared along with
 	// their streak; empty when they shared it without one.
 	Message string
+	// Fragments breaks Message into text and emote pieces, the same
+	// shape EventSub hands over for an ordinary chat message. Nil when
+	// the message has no emotes (or there's no message).
+	Fragments []Fragment
 }
 
 // WatchStreakSession is a live, anonymous, read-only Twitch IRC
@@ -159,8 +164,12 @@ func (s *WatchStreakSession) handleLine(line string) bool {
 	// fields[2], when present, is "#channel" optionally followed by
 	// " :<the viewer's shared message>".
 	var message string
+	var fragments []Fragment
 	if len(fields) == 3 {
 		if _, msg, ok := strings.Cut(fields[2], " :"); ok {
+			// Emote positions index into the message exactly as sent, so
+			// they're resolved before any trimming.
+			fragments = ircEmoteFragments(msg, tags["emotes"])
 			message = strings.TrimSpace(msg)
 		}
 	}
@@ -169,6 +178,7 @@ func (s *WatchStreakSession) handleLine(line string) bool {
 		DisplayName: tags["display-name"],
 		Streak:      streak,
 		Message:     message,
+		Fragments:   fragments,
 	}
 	select {
 	case s.events <- event:
@@ -176,6 +186,70 @@ func (s *WatchStreakSession) handleLine(line string) bool {
 	case <-s.closed:
 		return false
 	}
+}
+
+// ircEmoteFragments splits message into text and emote Fragments using
+// an IRC "emotes" tag — "<id>:<start>-<end>,<start>-<end>/<id>:..." with
+// inclusive positions counted in Unicode code points, not bytes — so an
+// IRC-delivered message can be rendered the same way as an EventSub one,
+// which arrives pre-segmented. Returns nil when the tag names no usable
+// emote; ranges that are malformed, out of bounds, or overlapping are
+// skipped rather than trusted.
+// https://dev.twitch.tv/docs/irc/tags/#privmsg-tags
+func ircEmoteFragments(message, emotesTag string) []Fragment {
+	if emotesTag == "" {
+		return nil
+	}
+	runes := []rune(message)
+
+	type span struct {
+		start, end int // inclusive rune positions
+		id         string
+	}
+	var spans []span
+	for _, emote := range strings.Split(emotesTag, "/") {
+		id, positions, ok := strings.Cut(emote, ":")
+		if !ok || id == "" {
+			continue
+		}
+		for _, pos := range strings.Split(positions, ",") {
+			startStr, endStr, ok := strings.Cut(pos, "-")
+			if !ok {
+				continue
+			}
+			start, err1 := strconv.Atoi(startStr)
+			end, err2 := strconv.Atoi(endStr)
+			if err1 != nil || err2 != nil || start < 0 || end < start || end >= len(runes) {
+				continue
+			}
+			spans = append(spans, span{start: start, end: end, id: id})
+		}
+	}
+	if len(spans) == 0 {
+		return nil
+	}
+	sort.Slice(spans, func(i, j int) bool { return spans[i].start < spans[j].start })
+
+	var out []Fragment
+	next := 0
+	for _, sp := range spans {
+		if sp.start < next {
+			continue
+		}
+		if sp.start > next {
+			out = append(out, Fragment{Type: "text", Text: string(runes[next:sp.start])})
+		}
+		out = append(out, Fragment{
+			Type:  "emote",
+			Text:  string(runes[sp.start : sp.end+1]),
+			Emote: &FragmentEmote{ID: sp.id},
+		})
+		next = sp.end + 1
+	}
+	if next < len(runes) {
+		out = append(out, Fragment{Type: "text", Text: string(runes[next:])})
+	}
+	return out
 }
 
 // parseIRCTags splits an IRCv3-tagged line ("@k1=v1;k2=v2 :rest...")
