@@ -72,7 +72,8 @@ export function KickChatPanel({
     messages,
     actionScope: channel,
     target: (m) => ({ userId: String(m.userId), username: m.username }),
-    ban: (m) => banKickChatter(channel, m.userId, m.username),
+    ban: (m) =>
+      banKickChatter(channel, m.userId, m.username, undefined, { id: m.id, text: m.text }),
     unban: (m) => unbanKickChatter(channel, m.userId),
     onError: setActionError,
   });

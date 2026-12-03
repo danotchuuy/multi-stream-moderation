@@ -213,6 +213,27 @@ into empty windows.
 It isn't encrypted: it only holds chat that was already public in the
 channel. Override the location with `CHAT_HISTORY_FILE`.
 
+### Recording Kick chat for spam analysis
+
+Off by default. Set `CHAT_RECORD_DAYS` to a number of days and the
+server keeps a running record of every Kick chat message it relays,
+along with the bans, timeouts, unbans and deletions made in those
+channels (and, for a ban made from this app, which message it was made
+from), so spam that rewords itself every time (which the auto-ban
+list's exact matching can't catch) can be studied and learned from:
+messages from chatters who were then banned are the examples of spam,
+everyone else's are the examples of normal chat.
+
+The record is one JSON object per line, one file per UTC day, in
+`chat-record/` next to the session store (override with
+`CHAT_RECORD_DIR`). Files older than `CHAT_RECORD_DAYS` are deleted,
+and so are the oldest ones whenever the whole record passes
+`CHAT_RECORD_MAX_MB` (500 by default; 0 for no limit). Only Kick is
+recorded, and only channels someone has open in a dashboard, since
+that is the only chat this server receives. Like `chat-history.json`
+it isn't encrypted. Turning the setting off stops recording but leaves
+existing files in place; delete the directory to remove them.
+
 ### Auto-ban list
 
 Banning a chatter from a message's user card (or with "Ban all" on a

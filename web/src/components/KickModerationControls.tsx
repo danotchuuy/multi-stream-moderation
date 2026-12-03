@@ -111,7 +111,10 @@ export function KickModerationControls({
         disabled={busy}
         onClick={() =>
           run(async () => {
-            await banKickChatter(channel, userId, username);
+            await banKickChatter(channel, userId, username, undefined, {
+              id: messageId,
+              text: messageText,
+            });
             recordBan(target, "ban", unban);
             noteBanMessage({ platform: "kick", channel }, messageText, [String(userId)]);
           })

@@ -623,6 +623,7 @@ func (s *Server) handleKickWebhook(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 		dto := kickChatMessageDTOFromEvent(msg.Broadcaster.ChannelSlug, msg)
+		s.recordKickChatMessage(msg)
 		s.markIfSentBeforeBan(msg.Broadcaster.UserID, &dto)
 		s.kickHub.publish(msg.Broadcaster.UserID, kickStreamEvent{kind: "message", message: dto})
 		s.kickChatHistory.add(msg.Broadcaster.UserID, dto)

@@ -106,7 +106,7 @@
       <a class="back-link" href="/">&larr; Back to Multi-Stream Moderation</a>
 
       <h1>Privacy Policy</h1>
-      <p class="updated">Last updated: September 5, 2026</p>
+      <p class="updated">Last updated: December 3, 2026</p>
 
       <p>
         Multi-Stream Moderation ("the application") is a chat-moderation
@@ -177,8 +177,8 @@
       </ul>
       <p>
         Chat messages are relayed to your browser in real time to display
-        them and are not written to any database or log — the application
-        keeps no history of chat content once a session ends.
+        them. What the application keeps of them beyond that is described
+        under "Where data is stored" below.
       </p>
 
       <h2>Google user data and the Limited Use policy</h2>
@@ -215,9 +215,34 @@
           don't have to reauthorize every time the server restarts.
         </li>
         <li>
-          Chat message content is never persisted to disk or to any
-          database; it exists only transiently while being relayed from
-          the platform to your open browser tab.
+          The most recent chat for each channel being moderated — up
+          to 500 messages on Twitch and Kick, 200 chat events on YouTube,
+          and 200 notifications (subscriptions, gifts, raids and the
+          like) — is held in memory so that a newly opened dashboard
+          isn't blank. Older entries are dropped as new ones arrive. When
+          the server shuts down this is written, unencrypted, to a local
+          file on the server so it survives the restart; it contains only
+          what was already public in the channel's chat. A saved YouTube
+          chat that nobody reopens is discarded after 24 hours.
+        </li>
+        <li>
+          When you ban someone from a message, the application records
+          the text of that message and the banned chatters' user IDs
+          against your account and that channel, so it can offer to add
+          the message to your auto-ban list. That record and the list
+          are stored in a local file on the server and kept until you
+          remove the entries; disconnecting does not delete them.
+        </li>
+        <li>
+          Kick only, and only if the operator has turned it on: public
+          chat messages from the Kick channels being moderated (message
+          text, the chatter's username, user ID and badges) and the
+          bans, timeouts, unbans and deletions made there are recorded
+          to a local file for a limited period set by the operator, to
+          identify spam that the moderators have been removing. This
+          record is used for nothing else, is not shared with anyone,
+          and is deleted automatically when that period ends. Twitch and
+          YouTube chat is never recorded this way.
         </li>
       </ul>
 

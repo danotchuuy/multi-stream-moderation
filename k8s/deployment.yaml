@@ -36,6 +36,10 @@ data:
   SESSION_STORE_FILE: /data/sessions.enc
   KICK_SESSION_STORE_FILE: /data/kick-sessions.enc
   YOUTUBE_SESSION_STORE_FILE: /data/youtube-sessions.enc
+  # Keep a 30-day record of Kick chat and moderation under
+  # /data/chat-record, for working out how to catch spam bots (see the
+  # README). Remove or set to "0" to turn recording off.
+  CHAT_RECORD_DAYS: "30"
   # Terminate TLS in front of this Service (ingress/load balancer) and
   # keep this true; only set to "false" for plain-HTTP dev/test clusters.
   COOKIE_SECURE: "true"

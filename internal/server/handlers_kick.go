@@ -179,6 +179,7 @@ func (s *Server) handleDeleteKickChatMessage(w http.ResponseWriter, r *http.Requ
 		writeKickAPIError(w, err)
 		return
 	}
+	s.chatRecord.add(chatRecordEntry{Type: chatRecordDelete, MessageID: messageID, Moderator: sess.Username})
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -234,6 +235,11 @@ type kickBanRequestDTO struct {
 	UserID   int64  `json:"userId"`
 	Username string `json:"username,omitempty"`
 	Reason   string `json:"reason,omitempty"`
+	// MessageID and MessageText identify the message the ban was made
+	// from, when there was one. Only used for the chat record (see
+	// chatRecordBanMessage); Kick itself isn't told.
+	MessageID   string `json:"messageId,omitempty"`
+	MessageText string `json:"messageText,omitempty"`
 }
 
 type kickTimeoutRequestDTO struct {
@@ -278,6 +284,17 @@ func (s *Server) handleBanKickUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.recordKickBan(broadcasterID, kickBanFromAction(sess.Username, req.UserID, req.Username, req.Reason, 0))
+	if req.MessageID != "" || req.MessageText != "" {
+		s.chatRecord.add(chatRecordEntry{
+			Type:      chatRecordBanMessage,
+			Channel:   broadcasterID,
+			MessageID: req.MessageID,
+			UserID:    req.UserID,
+			Username:  req.Username,
+			Text:      req.MessageText,
+			Moderator: sess.Username,
+		})
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -353,6 +370,9 @@ func (s *Server) handleUnbanKickUser(w http.ResponseWriter, r *http.Request) {
 		writeKickAPIError(w, err)
 		return
 	}
+	// An unban is how a moderator says a ban was a mistake, which is
+	// exactly what anything learning from the bans needs to know.
+	s.chatRecord.add(chatRecordEntry{Type: chatRecordUnban, Channel: broadcasterID, UserID: userID, Moderator: sess.Username})
 	w.WriteHeader(http.StatusNoContent)
 }
 

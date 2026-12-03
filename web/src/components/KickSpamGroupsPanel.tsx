@@ -135,7 +135,9 @@ function GroupRow({ channel, group, onDeleted, onError }: GroupRowProps) {
               await runAll(
                 senders,
                 async (s) => {
-                  await banKickChatter(channel, s.userId, s.username);
+                  await banKickChatter(channel, s.userId, s.username, undefined, {
+                    text: group.text,
+                  });
                   banned.push(String(s.userId));
                 },
                 onError,

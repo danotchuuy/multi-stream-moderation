@@ -164,17 +164,27 @@ export async function searchKickCategories(
 }
 
 /** username is optional and only labels the ban notice other viewers
- * see. */
+ * see. message is the chat message the ban was made from, if any; the
+ * server only uses it for its opt-in record of Kick chat (see
+ * internal/server/chat_record.go). */
 export async function banKickChatter(
   channel: string,
   userId: number,
   username?: string,
   reason?: string,
+  message?: { id?: string; text: string },
 ): Promise<void> {
   const res = await fetch("/api/kick/bans", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ channel, userId, username, reason }),
+    body: JSON.stringify({
+      channel,
+      userId,
+      username,
+      reason,
+      messageId: message?.id,
+      messageText: message?.text,
+    }),
   });
   if (!res.ok) {
     throw new Error(await readErrorMessage(res, `ban failed: ${res.status}`));

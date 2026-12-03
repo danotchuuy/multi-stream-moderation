@@ -96,6 +96,16 @@ type Config struct {
 	// record of which messages they've banned people for, are kept (see
 	// autoban.go). Kept in memory only if left empty.
 	AutoBanFile string
+
+	// ChatRecordDir, ChatRecordDays and ChatRecordMaxBytes control the
+	// long-running record of Kick chat and moderation (see
+	// chat_record.go). Recording is off unless ChatRecordDays is
+	// positive; files older than that many days are deleted, as are the
+	// oldest ones whenever the record outgrows ChatRecordMaxBytes
+	// (no size limit if zero).
+	ChatRecordDir      string
+	ChatRecordDays     int
+	ChatRecordMaxBytes int64
 }
 
 // Server bundles the HTTP server and its dependencies.
@@ -188,6 +198,10 @@ type Server struct {
 
 	// autoBan holds each moderator's auto-ban lists (see autoban.go).
 	autoBan *autoBanStore
+
+	// chatRecord is the opt-in record of Kick chat and moderation; nil
+	// when recording is off (see chat_record.go).
+	chatRecord *chatRecorder
 }
 
 // New builds a Server ready to serve.
@@ -226,6 +240,7 @@ func New(cfg Config) *Server {
 		youtubeBanIDs: newYouTubeBanIDs(),
 		userInfo:      newUserInfoCache(),
 		autoBan:       newAutoBanStore(cfg.AutoBanFile),
+		chatRecord:    newChatRecorder(cfg.ChatRecordDir, cfg.ChatRecordDays, cfg.ChatRecordMaxBytes),
 	}
 	s.loadChatSnapshot()
 	s.routes()
@@ -290,6 +305,7 @@ func (s *Server) ListenAndServe() error {
 	// end, to pick up anything that arrived while connections drained.
 	s.saveChatSnapshot()
 	defer s.saveChatSnapshot()
+	defer s.chatRecord.close()
 
 	s.clearKickWebhookSubscriptionsBestEffort("shutdown")
 

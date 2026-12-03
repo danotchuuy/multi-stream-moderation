@@ -113,6 +113,17 @@ func (s *Server) recordKickBan(broadcasterID int64, ev kickModerationBannedEvent
 		}
 	})
 
+	s.chatRecord.add(chatRecordEntry{
+		Type:            chatRecordBan,
+		At:              at.UnixMilli(),
+		Channel:         broadcasterID,
+		UserID:          userID,
+		Username:        username,
+		Moderator:       ev.Moderator.Username,
+		Reason:          ev.Metadata.Reason,
+		DurationMinutes: durationMinutes,
+	})
+
 	dto := kickBannedDTO{
 		ID:              fmt.Sprintf("ban-%d-%d", userID, at.UnixMilli()),
 		UserID:          userID,

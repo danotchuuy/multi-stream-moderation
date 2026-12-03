@@ -72,6 +72,18 @@ func main() {
 		}
 	}
 
+	// Recording Kick chat for spam analysis is opt-in: nothing is kept
+	// unless CHAT_RECORD_DAYS says for how long.
+	chatRecordDays := envInt("CHAT_RECORD_DAYS", 0)
+	chatRecordMaxMB := envInt("CHAT_RECORD_MAX_MB", 500)
+	chatRecordDir := os.Getenv("CHAT_RECORD_DIR")
+	if chatRecordDir == "" && sessionStoreFile != "" {
+		chatRecordDir = filepath.Join(filepath.Dir(sessionStoreFile), "chat-record")
+	}
+	if chatRecordDays > 0 && chatRecordDir == "" {
+		log.Printf("CHAT_RECORD_DAYS is set but there is nowhere to write; set CHAT_RECORD_DIR.")
+	}
+
 	cookieSecure := strings.HasPrefix(redirectURL, "https://")
 	if v := os.Getenv("COOKIE_SECURE"); v != "" {
 		if parsed, err := strconv.ParseBool(v); err == nil {
@@ -101,6 +113,9 @@ func main() {
 		YouTubeSessionStoreFile: youtubeSessionStoreFile,
 		ChatHistoryFile:         chatHistoryFile,
 		AutoBanFile:             autoBanFile,
+		ChatRecordDir:           chatRecordDir,
+		ChatRecordDays:          chatRecordDays,
+		ChatRecordMaxBytes:      int64(chatRecordMaxMB) << 20,
 	}
 	if config.TwitchClientID == "" {
 		log.Printf("Missing twitch client id.")
@@ -125,4 +140,19 @@ func main() {
 	if err := srv.ListenAndServe(); err != nil {
 		log.Fatal(err)
 	}
+}
+
+// envInt reads a non-negative whole number from the environment,
+// falling back to def (with a log line) if it's unset or malformed.
+func envInt(name string, def int) int {
+	v := os.Getenv(name)
+	if v == "" {
+		return def
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n < 0 {
+		log.Printf("Invalid %s value %q, ignoring.", name, v)
+		return def
+	}
+	return n
 }
