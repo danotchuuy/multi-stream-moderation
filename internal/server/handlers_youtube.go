@@ -451,6 +451,8 @@ func (s *Server) handleYouTubeChatStream(w http.ResponseWriter, r *http.Request)
 		select {
 		case <-ctx.Done():
 			return
+		case <-s.stopping:
+			return
 		case <-keepalive.C:
 			w.Write([]byte(": keepalive\n\n"))
 			flusher.Flush()

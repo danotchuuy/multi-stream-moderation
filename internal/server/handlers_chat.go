@@ -468,6 +468,8 @@ func (s *Server) handleChatStream(w http.ResponseWriter, r *http.Request) {
 		select {
 		case <-ctx.Done():
 			return
+		case <-s.stopping:
+			return
 		case ev, ok := <-watchStreakEvents:
 			if !ok {
 				watchStreakEvents = nil

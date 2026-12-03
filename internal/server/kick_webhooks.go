@@ -43,12 +43,22 @@ const (
 type kickPublicKeyCache struct {
 	mu  sync.Mutex
 	key *rsa.PublicKey
+	// fetchedAt is when key was last fetched, which is what limits how
+	// often a failed signature check can trigger another fetch.
+	fetchedAt time.Time
 }
+
+// kickPublicKeyRefreshInterval is the least time between refetches of
+// Kick's public key prompted by a signature that didn't verify. Every
+// webhook waits on the cache's lock, so without a limit a run of bad
+// signatures (or a slow key endpoint) would put a call to Kick in front
+// of each delivery and could make them all time out on Kick's side.
+const kickPublicKeyRefreshInterval = 5 * time.Minute
 
 func (c *kickPublicKeyCache) get(ctx context.Context, forceRefresh bool) (*rsa.PublicKey, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.key != nil && !forceRefresh {
+	if c.key != nil && (!forceRefresh || time.Since(c.fetchedAt) < kickPublicKeyRefreshInterval) {
 		return c.key, nil
 	}
 
@@ -75,6 +85,7 @@ func (c *kickPublicKeyCache) get(ctx context.Context, forceRefresh bool) (*rsa.P
 	}
 
 	c.key = key
+	c.fetchedAt = time.Now()
 	return c.key, nil
 }
 
@@ -590,29 +601,127 @@ func (h *kickHub) publish(broadcasterUserID int64, ev kickStreamEvent) {
 
 // --- Webhook receiver --------------------------------------------------
 
+const (
+	// kickWebhookLateAfter is how long after the event a delivery has to
+	// arrive to be logged as late.
+	kickWebhookLateAfter = time.Minute
+	// kickWebhookSlowAfter is how long handling a delivery has to take
+	// to be logged. Kick gives up on a slow response and retries.
+	kickWebhookSlowAfter = 2 * time.Second
+	// kickWebhookIDsRemembered is how many recent delivery IDs are kept
+	// to recognize a redelivery.
+	kickWebhookIDsRemembered = 4096
+)
+
+// recentIDs remembers the last few IDs it was shown, to answer "has
+// this one come by before?".
+type recentIDs struct {
+	mu    sync.Mutex
+	limit int
+	seen  map[string]struct{}
+	order []string
+}
+
+func newRecentIDs(limit int) *recentIDs {
+	return &recentIDs{limit: limit, seen: make(map[string]struct{})}
+}
+
+// seenBefore reports whether id has been passed to it already, and
+// remembers it either way. A nil *recentIDs remembers nothing.
+func (r *recentIDs) seenBefore(id string) bool {
+	if r == nil {
+		return false
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, ok := r.seen[id]; ok {
+		return true
+	}
+	r.seen[id] = struct{}{}
+	r.order = append(r.order, id)
+	if len(r.order) > r.limit {
+		delete(r.seen, r.order[0])
+		r.order = r.order[1:]
+	}
+	return false
+}
+
+// kickWebhookEventTime works out when the event behind a delivery
+// happened: the earliest of the Kick-Event-Message-Timestamp header and
+// the payload's own created_at (top-level on a chat message, under
+// metadata on a ban). The earliest, because Kick doesn't say whether a
+// retry keeps the header from its first attempt; if it doesn't, the
+// header alone would make every late retry look on time.
+func kickWebhookEventTime(header string, body []byte) (time.Time, bool) {
+	var payload struct {
+		CreatedAt string `json:"created_at"`
+		Metadata  struct {
+			CreatedAt string `json:"created_at"`
+		} `json:"metadata"`
+	}
+	_ = json.Unmarshal(body, &payload)
+
+	var earliest time.Time
+	found := false
+	for _, raw := range []string{header, payload.CreatedAt, payload.Metadata.CreatedAt} {
+		t, err := time.Parse(time.RFC3339Nano, raw)
+		if err != nil {
+			continue
+		}
+		if !found || t.Before(earliest) {
+			earliest, found = t, true
+		}
+	}
+	return earliest, found
+}
+
 // handleKickWebhook receives event deliveries from Kick's servers (not
 // the browser — there's no session cookie here, no CORS applies). It
 // verifies the RSA signature, then fans the payload out to any
 // connected chat-stream viewers for that broadcaster.
 func (s *Server) handleKickWebhook(w http.ResponseWriter, r *http.Request) {
-	body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
-	if err != nil {
-		http.Error(w, "could not read body", http.StatusBadRequest)
-		return
-	}
-
+	started := time.Now()
 	messageID := r.Header.Get("Kick-Event-Message-Id")
 	timestamp := r.Header.Get("Kick-Event-Message-Timestamp")
 	eventType := r.Header.Get("Kick-Event-Type")
 	signature := r.Header.Get("Kick-Event-Signature")
+
+	// Kick retries a delivery it didn't get a 200 for, later and later
+	// each time, so a rejected or slow one shows up as chat arriving
+	// minutes late. Both are logged; an on-time 200 is not.
+	reject := func(status int, message, detail string) {
+		log.Printf("kick: webhook answered %d (%s): type=%q id=%q", status, detail, eventType, messageID)
+		http.Error(w, message, status)
+	}
+	defer func() {
+		if took := time.Since(started); took > kickWebhookSlowAfter {
+			log.Printf("kick: webhook took %s to handle: type=%q id=%q", took.Round(time.Millisecond), eventType, messageID)
+		}
+	}()
+
+	body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+	if err != nil {
+		reject(http.StatusBadRequest, "could not read body", "unreadable body: "+err.Error())
+		return
+	}
 	if messageID == "" || timestamp == "" || signature == "" {
-		http.Error(w, "missing signature headers", http.StatusBadRequest)
+		reject(http.StatusBadRequest, "missing signature headers", "missing signature headers")
 		return
 	}
 
 	if err := s.kickPublicKey.verify(r.Context(), messageID, timestamp, body, []byte(signature)); err != nil {
-		http.Error(w, "invalid signature", http.StatusUnauthorized)
+		reject(http.StatusUnauthorized, "invalid signature", "invalid signature: "+err.Error())
 		return
+	}
+
+	redelivery := s.kickWebhookIDs.seenBefore(messageID)
+	if redelivery {
+		log.Printf("kick: webhook redelivered (this ID was already handled): type=%q id=%q", eventType, messageID)
+	}
+	if sent, ok := kickWebhookEventTime(timestamp, body); ok {
+		if delay := started.Sub(sent); delay > kickWebhookLateAfter {
+			log.Printf("kick: webhook arrived %s after the event: type=%q id=%q redelivery=%v", delay.Round(time.Second), eventType, messageID, redelivery)
+		}
 	}
 
 	switch eventType {

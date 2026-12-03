@@ -160,6 +160,9 @@ type Server struct {
 	// part of its hub's backlog. See notice_history.go.
 	twitchNoticeHistory *chatHistoryCache[string, savedNotice]
 	kickNoticeHistory   *chatHistoryCache[int64, kickSavedNotice]
+	// kickWebhookIDs remembers recent webhook delivery IDs, so a
+	// redelivery can be logged as one (see handleKickWebhook).
+	kickWebhookIDs *recentIDs
 	// kickSubscriptionLocks holds a *sync.Mutex per broadcaster ID; see
 	// lockKickSubscriptions.
 	kickSubscriptionLocks sync.Map
@@ -196,6 +199,12 @@ type Server struct {
 	// to that chat's hub the first time a tab reopens it.
 	youtubeResume map[string]youtubeChatHubResume
 
+	// stopping is closed when the server starts shutting down. The chat
+	// streams are open-ended responses, so each one watches it and ends;
+	// otherwise Shutdown would wait out its whole deadline on every
+	// deploy for connections that were never going to finish.
+	stopping chan struct{}
+
 	// autoBan holds each moderator's auto-ban lists (see autoban.go).
 	autoBan *autoBanStore
 
@@ -221,6 +230,7 @@ func New(cfg Config) *Server {
 		channelIDs:   make(map[string]string),
 		twitchBadges: make(map[string]twitchBadgeCatalog),
 		instanceID:   instanceID,
+		stopping:     make(chan struct{}),
 
 		kickAuth:       newKickAuthStore(cfg.KickSessionStoreFile, cfg.SessionEncryptionKey),
 		kickHub:        newKickHub(),
@@ -232,6 +242,7 @@ func New(cfg Config) *Server {
 		kickChatHistory:   newChatHistoryCache[int64, kickChatMessageDTO](chatHistoryLimit, func(m kickChatMessageDTO) string { return m.ID }),
 		kickBanHistory:    newChatHistoryCache[int64, kickBannedDTO](chatHistoryLimit, func(b kickBannedDTO) string { return b.ID }),
 		kickRecentBans:    newKickRecentBans(),
+		kickWebhookIDs:    newRecentIDs(kickWebhookIDsRemembered),
 
 		twitchNoticeHistory: newChatHistoryCache[string, savedNotice](noticeHistoryLimit, func(n savedNotice) string { return n.ID }),
 		kickNoticeHistory:   newChatHistoryCache[int64, kickSavedNotice](noticeHistoryLimit, func(n kickSavedNotice) string { return n.Meta.EventID }),
@@ -309,6 +320,7 @@ func (s *Server) ListenAndServe() error {
 
 	s.clearKickWebhookSubscriptionsBestEffort("shutdown")
 
+	close(s.stopping)
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	return httpServer.Shutdown(shutdownCtx)

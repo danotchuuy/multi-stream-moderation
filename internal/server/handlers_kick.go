@@ -657,6 +657,8 @@ func (s *Server) handleKickChatStream(w http.ResponseWriter, r *http.Request) {
 		select {
 		case <-ctx.Done():
 			return
+		case <-s.stopping:
+			return
 		case ev := <-sub.events:
 			writeKickStreamEvent(w, channel, ev)
 			flusher.Flush()
