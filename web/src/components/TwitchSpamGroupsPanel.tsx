@@ -8,6 +8,7 @@ import {
   deleteChatMessage,
   timeoutChatter,
 } from "../lib/api";
+import { noteBanMessage } from "../lib/autoBan";
 
 const TIMEOUT_PRESETS: { label: string; seconds: number }[] = [
   { label: "1m", seconds: 60 },
@@ -124,9 +125,18 @@ function GroupRow({ channel, group, onError }: GroupRowProps) {
           className="mod-button mod-button-danger"
           disabled={busy}
           onClick={() =>
-            withBusy(() =>
-              runAll(senders, (s) => banChatter(channel, s.userId), onError),
-            )
+            withBusy(async () => {
+              const banned: string[] = [];
+              await runAll(
+                senders,
+                async (s) => {
+                  await banChatter(channel, s.userId);
+                  banned.push(s.userId);
+                },
+                onError,
+              );
+              noteBanMessage({ platform: "twitch", channel }, group.text, banned);
+            })
           }
         >
           Ban all

@@ -5,6 +5,7 @@ import {
   timeoutKickChatter,
   unbanKickChatter,
 } from "../lib/kickApi";
+import { noteBanMessage } from "../lib/autoBan";
 import { recordBan } from "../lib/moderationActionsStore";
 
 // Kick's timeout duration is minutes (1-10080), not seconds like Twitch.
@@ -19,6 +20,9 @@ const TIMEOUT_PRESETS: { label: string; minutes: number }[] = [
 type Props = {
   channel: string;
   messageId: string;
+  /** The message the card was opened from: what a ban made here is
+   * recorded as being for (see noteBanMessage). */
+  messageText: string;
   userId: number;
   /** Only used to label the ban notice other viewers see. */
   username: string;
@@ -32,6 +36,7 @@ type Props = {
 export function KickModerationControls({
   channel,
   messageId,
+  messageText,
   userId,
   username,
   onError,
@@ -108,6 +113,7 @@ export function KickModerationControls({
           run(async () => {
             await banKickChatter(channel, userId, username);
             recordBan(target, "ban", unban);
+            noteBanMessage({ platform: "kick", channel }, messageText, [String(userId)]);
           })
         }
       >

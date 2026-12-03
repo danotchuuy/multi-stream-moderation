@@ -138,6 +138,9 @@ type Cheer struct {
 // subs) are parsed; see NoticeType for the full set of possible values.
 // https://dev.twitch.tv/docs/eventsub/eventsub-reference/#channel-chat-notification-event
 type ChatNotification struct {
+	// MessageID identifies this announcement; it's the same for every
+	// subscriber the event is delivered to.
+	MessageID  string `json:"message_id"`
 	NoticeType string `json:"notice_type"`
 	// ChatterUserName identifies whoever triggered this notification —
 	// e.g. the gifter for a sub_gift/community_sub_gift — unless

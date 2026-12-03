@@ -35,8 +35,8 @@ const (
 // youtubeChatEvent is one pre-encoded SSE event, so a hub serializes
 // each chat message once no matter how many tabs it's relayed to.
 type youtubeChatEvent struct {
-	Name string
-	Data []byte
+	Name string          `json:"name"`
+	Data json.RawMessage `json:"data"`
 }
 
 func newYouTubeChatEvent(name string, payload any) youtubeChatEvent {
@@ -100,6 +100,13 @@ type youtubeChatHub struct {
 	lastSessionToken string
 	idleTimer        *time.Timer
 	done             bool
+
+	// pageToken is the stream position after the newest response
+	// handled, and resumeToken the position restored from a previous
+	// process (see resume); together they let a hub carry on across a
+	// restart — see chat_snapshot.go.
+	pageToken   string
+	resumeToken string
 }
 
 func newYouTubeChatHub(liveChatID string, open youtubeStreamFunc, accessToken func(context.Context, string) (string, bool), onDone func(*youtubeChatHub), idleTimeout time.Duration) *youtubeChatHub {
@@ -114,6 +121,34 @@ func newYouTubeChatHub(liveChatID string, open youtubeStreamFunc, accessToken fu
 		cancel:      cancel,
 		subs:        make(map[*youtubeChatSubscriber]struct{}),
 	}
+}
+
+// resume seeds a not-yet-started hub with what the previous process's
+// hub for this chat saved.
+func (h *youtubeChatHub) resume(state youtubeChatHubResume) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.backlog = append([]youtubeChatEvent(nil), state.Backlog...)
+	if over := len(h.backlog) - youtubeHubBacklogSize; over > 0 {
+		h.backlog = h.backlog[over:]
+	}
+	h.pageToken = state.PageToken
+	h.resumeToken = state.PageToken
+}
+
+// resumeState is the hub's current backlog and stream position, for
+// resume to restore after a restart. ok is false when there's nothing
+// worth saving.
+func (h *youtubeChatHub) resumeState() (state youtubeChatHubResume, ok bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if len(h.backlog) == 0 {
+		return state, false
+	}
+	return youtubeChatHubResume{
+		PageToken: h.pageToken,
+		Backlog:   append([]youtubeChatEvent(nil), h.backlog...),
+	}, true
 }
 
 func (h *youtubeChatHub) start() {
@@ -230,6 +265,9 @@ func (h *youtubeChatHub) handleResponse(resp *youtubepb.LiveChatMessageListRespo
 	defer h.mu.Unlock()
 	// Any response at all means the stream is healthy again.
 	h.status = nil
+	if next := resp.GetNextPageToken(); next != "" {
+		h.pageToken = next
+	}
 	for _, item := range resp.GetItems() {
 		ev, ok := youtubeChatEventFromItem(item)
 		if !ok {
@@ -282,7 +320,10 @@ func youtubeFatalEvent(message string) youtubeChatEvent {
 // run keeps the YouTube stream open, reconnecting with backoff, until
 // the chat ends, no viewer has a usable session, or the hub goes idle.
 func (h *youtubeChatHub) run() {
-	var pageToken string
+	h.mu.Lock()
+	pageToken := h.resumeToken
+	h.mu.Unlock()
+	resumeToken := pageToken
 	var reconnectDelay time.Duration
 
 	for {
@@ -297,6 +338,14 @@ func (h *youtubeChatHub) run() {
 		if h.ctx.Err() != nil {
 			return
 		}
+		if st, ok := status.FromError(err); ok && st.Code() == codes.InvalidArgument && resumeToken != "" && pageToken == resumeToken {
+			// YouTube rejected the position saved before a restart (it
+			// expired, say). Start over from the live edge rather than
+			// treating a stale token as the chat itself being gone.
+			pageToken, resumeToken = "", ""
+			continue
+		}
+		resumeToken = ""
 		if youtubeStreamErrTerminal(err) {
 			// Chat ended, access revoked, or the ID is no longer valid.
 			st, _ := status.FromError(err)
@@ -351,6 +400,10 @@ func (s *Server) subscribeYouTubeChat(liveChatID, sessionToken string) (*youtube
 	}
 	h := newYouTubeChatHub(liveChatID, open, accessToken, s.removeYouTubeChatHub, youtubeHubIdleTimeout)
 	s.youtubeHubs[liveChatID] = h
+	if state, ok := s.youtubeResume[liveChatID]; ok {
+		h.resume(state)
+		delete(s.youtubeResume, liveChatID)
+	}
 	// Subscribe before starting, so the hub's first token lookup already
 	// sees this tab's session.
 	sub, replay, _ := h.subscribe(sessionToken)

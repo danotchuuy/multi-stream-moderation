@@ -5,6 +5,7 @@ import {
   timeoutYouTubeChatter,
   unbanYouTubeChatter,
 } from "../lib/youtubeApi";
+import { noteBanMessage } from "../lib/autoBan";
 import { recordBan } from "../lib/moderationActionsStore";
 
 // YouTube's ban duration is seconds, like Twitch (Kick uses minutes).
@@ -17,7 +18,13 @@ const TIMEOUT_PRESETS: { label: string; seconds: number }[] = [
 
 type Props = {
   liveChatId: string;
+  /** The channel broadcasting this chat, which is what an auto-ban list
+   * is kept under: live chat IDs change with every stream. */
+  broadcasterChannelId: string;
   messageId: string;
+  /** The message the card was opened from: what a ban made here is
+   * recorded as being for (see noteBanMessage). */
+  messageText: string;
   channelId: string;
   /** Labels the undo toast and user card entry. */
   username: string;
@@ -30,7 +37,9 @@ type Props = {
 
 export function YouTubeModerationControls({
   liveChatId,
+  broadcasterChannelId,
   messageId,
+  messageText,
   channelId,
   username,
   onError,
@@ -107,6 +116,11 @@ export function YouTubeModerationControls({
           run(async () => {
             await banYouTubeChatter(liveChatId, channelId);
             recordBan(target, "ban", unban);
+            noteBanMessage(
+              { platform: "youtube", channel: broadcasterChannelId },
+              messageText,
+              [channelId],
+            );
           })
         }
       >

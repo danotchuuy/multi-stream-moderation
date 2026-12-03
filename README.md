@@ -202,6 +202,33 @@ YouTube sessions work the same way, each in their own file
 `KICK_SESSION_STORE_FILE` / `YOUTUBE_SESSION_STORE_FILE`) and their own
 cookie, so signing out of one platform doesn't affect the others.
 
+### Chat history across restarts
+
+On shutdown (Ctrl+C, or the `SIGTERM` a deploy sends) the server writes
+the recent chat it's holding for each channel — and the subs, gifts,
+raids and other events behind the notifications window — to
+`chat-history.json`, next to the session store, and reads it back on
+startup, so a redeploy doesn't leave every open dashboard reloading
+into empty windows.
+It isn't encrypted: it only holds chat that was already public in the
+channel. Override the location with `CHAT_HISTORY_FILE`.
+
+### Auto-ban list
+
+Banning a chatter from a message's user card (or with "Ban all" on a
+group of repeated messages) records which message the ban was for. Once
+you've banned more than one chatter over the same message, the app
+offers to add it to that channel's auto-ban list; from then on, anyone
+who posts that exact message (ignoring case and spacing) is banned
+automatically, with the usual Undo toast. The list shows under the chat
+panel, where entries can be removed.
+
+Lists are kept per signed-in account and channel in `auto-ban.json`,
+next to the session store (override with `AUTOBAN_FILE`). The bans are
+issued by your open dashboard, with your own moderator access, so they
+only happen while you have the dashboard open on that channel.
+Moderators and the broadcaster are never auto-banned.
+
 ## Security: BFF (Backend-For-Frontend) token handling
 
 The browser never sees a Twitch, Kick, or YouTube access/refresh token —

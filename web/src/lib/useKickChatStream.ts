@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
 import type { KickChatMessage } from "./kickApi";
-import { clearNotifications, pushNotification } from "./notificationsStore";
+import {
+  clearNotifications,
+  noticeIdentity,
+  pushNotification,
+  type NoticeMeta,
+} from "./notificationsStore";
 
 const MAX_MESSAGES = 1000;
 
@@ -39,7 +44,7 @@ function banNoticeText(banned: KickBannedEvent): string {
 /** A single gift or a batch gifted at once — just the gifter and how
  * many, never who each one went to (see giftSubDTO in
  * internal/server/handlers_chat.go). */
-type GiftSubEvent = {
+type GiftSubEvent = NoticeMeta & {
   channel: string;
   displayName: string;
   count: number;
@@ -47,7 +52,7 @@ type GiftSubEvent = {
 
 /** Kicks (Kick's virtual currency) spent in the channel — mirrors
  * kicksGiftedDTO in internal/server/handlers_kick.go. */
-type KicksGiftedEvent = {
+type KicksGiftedEvent = NoticeMeta & {
   channel: string;
   displayName: string;
   amount: number;
@@ -139,12 +144,11 @@ export function useKickChatStream(channel: string | null) {
     source.addEventListener("giftsub", (event) => {
       const gift = JSON.parse((event as MessageEvent).data) as GiftSubEvent;
       pushNotification({
-        id: `giftsub-${Date.now()}-${gift.displayName}`,
+        ...noticeIdentity("kick-giftsub", gift, gift.displayName),
         platform: "kick",
         kind: "giftsub",
         channel: gift.channel,
         text: `${gift.displayName || "Someone"} gifted ${gift.count} sub${gift.count === 1 ? "" : "s"}!`,
-        timestamp: Date.now(),
       });
     });
 
@@ -154,12 +158,11 @@ export function useKickChatStream(channel: string | null) {
       const giftText = kicks.giftName ? ` (${kicks.giftName})` : "";
       const messageText = kicks.message ? `: "${kicks.message}"` : "";
       pushNotification({
-        id: `kicksgifted-${Date.now()}-${kicks.displayName}`,
+        ...noticeIdentity("kick-kicksgifted", kicks, kicks.displayName),
         platform: "kick",
         kind: "kicksgifted",
         channel: kicks.channel,
         text: `${kicks.displayName || "Someone"} spent ${amountText}${giftText}${messageText}`,
-        timestamp: Date.now(),
       });
     });
 

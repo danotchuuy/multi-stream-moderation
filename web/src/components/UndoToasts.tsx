@@ -14,7 +14,7 @@ export const PLATFORM_LABEL: Record<ModPlatform, string> = {
 export function describeModAction(a: ModAction): string {
   switch (a.kind) {
     case "ban":
-      return "Banned";
+      return a.auto ? "Auto-banned" : "Banned";
     case "timeout":
       return a.duration ? `Timed out (${a.duration})` : "Timed out";
     case "unban":

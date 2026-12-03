@@ -28,6 +28,7 @@ type GiftSubEvent = {
   id: string;
   displayName: string;
   count: number;
+  timestamp?: number;
 };
 
 /** See youtubeSuperChatDTO in internal/server/youtube_stream.go. */
@@ -156,7 +157,7 @@ export function useYouTubeChatStream(
         kind: "giftsub",
         channel: liveChatId,
         text: `${gift.displayName || "Someone"} gifted ${gift.count} membership${gift.count === 1 ? "" : "s"}!`,
-        timestamp: Date.now(),
+        timestamp: gift.timestamp || Date.now(),
       });
     });
 

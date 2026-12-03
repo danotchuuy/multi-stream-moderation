@@ -151,6 +151,7 @@ type youtubeGiftSubDTO struct {
 	ID          string `json:"id"`
 	DisplayName string `json:"displayName"`
 	Count       int    `json:"count"`
+	Timestamp   int64  `json:"timestamp"`
 }
 
 // youtubeSuperChatDTO is a Super Chat or Super Sticker. Amount is
@@ -240,6 +241,7 @@ func youtubeChatEventFromItem(item *youtubepb.LiveChatMessage) (ev youtubeChatEv
 			ID:          item.GetId(),
 			DisplayName: item.GetAuthorDetails().GetDisplayName(),
 			Count:       int(snippet.GetMembershipGiftingDetails().GetGiftMembershipsCount()),
+			Timestamp:   youtubeItemTimestamp(snippet),
 		}), true
 
 	case youtubepb.LiveChatMessageSnippet_TypeWrapper_SUPER_CHAT_EVENT:

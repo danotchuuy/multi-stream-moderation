@@ -37,6 +37,30 @@ export type PlatformNotification = {
   timestamp: number;
 };
 
+/** What the server stamps on every event behind a notification (see
+ * noticeMeta in internal/server/notice_history.go): an ID that's the
+ * same each time the event is replayed, and when it actually happened.
+ * Both absent from a server too old to send them. */
+export type NoticeMeta = {
+  eventId?: string;
+  eventTime?: number;
+};
+
+/** The `id` and `timestamp` for a notification built from a server
+ * event: the server's own where it sent them, so a notice replayed on
+ * reconnect — or restored after a deploy — is recognized as one already
+ * showing and keeps its original time. */
+export function noticeIdentity(
+  prefix: string,
+  meta: NoticeMeta,
+  fallbackKey: string,
+): { id: string; timestamp: number } {
+  return {
+    id: meta.eventId ? `${prefix}-${meta.eventId}` : `${prefix}-${Date.now()}-${fallbackKey}`,
+    timestamp: meta.eventTime || Date.now(),
+  };
+}
+
 let notifications: PlatformNotification[] = [];
 const listeners = new Set<() => void>();
 
@@ -48,10 +72,15 @@ export function pushNotification(notification: PlatformNotification) {
   // A platform that replays recent events on reconnect (YouTube's hub)
   // sends the same event ID again; show it once.
   if (notifications.some((n) => n.id === notification.id)) return;
-  notifications =
-    notifications.length >= MAX_NOTIFICATIONS
-      ? [...notifications.slice(1), notification]
-      : [...notifications, notification];
+  // Kept in time order rather than arrival order: after a reload each
+  // platform replays its history in turn, which would otherwise group
+  // the feed by platform instead of interleaving it.
+  const next = [...notifications, notification];
+  const last = notifications[notifications.length - 1];
+  if (last && notification.timestamp < last.timestamp) {
+    next.sort((a, b) => a.timestamp - b.timestamp);
+  }
+  notifications = next.length > MAX_NOTIFICATIONS ? next.slice(-MAX_NOTIFICATIONS) : next;
   emit();
 }
 

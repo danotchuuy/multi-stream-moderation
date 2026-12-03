@@ -1117,6 +1117,60 @@
   cursor: pointer;
 }
 
+/* Auto-ban prompts (AutoBanPrompts.tsx): bottom-left, opposite the undo
+   toasts, so the two stacks never cover each other. */
+.autoban-prompts {
+  position: fixed;
+  left: 1rem;
+  bottom: 1rem;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-width: min(28rem, calc(100vw - 2rem));
+}
+
+.autoban-prompt {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--card-bg);
+  color: var(--fg);
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.18);
+}
+
+.autoban-prompt-text {
+  font-weight: 600;
+  word-break: break-word;
+}
+
+.autoban-prompt-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.autoban-prompt-actions .undo-toast-dismiss {
+  margin-left: auto;
+}
+
+.autoban-entry {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.autoban-entry .spam-group-text {
+  flex: 1;
+  min-width: 0;
+}
+
 /* User card (UserCard.tsx): expands under the clicked message, taking a
    full line of the flex-wrap message row. */
 .user-card {

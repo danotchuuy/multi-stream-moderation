@@ -4,7 +4,14 @@ import { useKickSpamGroups } from "../lib/useKickSpamGroups";
 import { useAutoScroll } from "../lib/useAutoScroll";
 import { formatClockTime } from "../lib/formatTime";
 import { useShowTimestamps } from "../lib/settingsStore";
-import { fetchKickChatEmotes, sendKickChatMessage, unbanKickChatter } from "../lib/kickApi";
+import {
+  banKickChatter,
+  fetchKickChatEmotes,
+  sendKickChatMessage,
+  unbanKickChatter,
+} from "../lib/kickApi";
+import { useAutoBan } from "../lib/autoBan";
+import { AutoBanListPanel } from "./AutoBanListPanel";
 import { KickModerationControls } from "./KickModerationControls";
 import { KickSpamGroupsPanel } from "./KickSpamGroupsPanel";
 import { ChatBadges } from "./ChatBadges";
@@ -58,6 +65,17 @@ export function KickChatPanel({
   // moderation controls, so they're never all shown at once.
   const [openCardFor, setOpenCardFor] = useState<string | null>(null);
   const { ref: chatLogRef, onScroll } = useAutoScroll(messages);
+  const autoBanEntries = useAutoBan({
+    platform: "kick",
+    channel,
+    enabled: canModerate,
+    messages,
+    actionScope: channel,
+    target: (m) => ({ userId: String(m.userId), username: m.username }),
+    ban: (m) => banKickChatter(channel, m.userId, m.username),
+    unban: (m) => unbanKickChatter(channel, m.userId),
+    onError: setActionError,
+  });
   const showTimestamps = useShowTimestamps();
 
   return (
@@ -155,6 +173,7 @@ export function KickChatPanel({
                           <KickModerationControls
                             channel={channel}
                             messageId={m.id}
+                            messageText={m.text}
                             userId={m.userId}
                             username={m.username}
                             onError={setActionError}
@@ -197,6 +216,12 @@ export function KickChatPanel({
           onError={setActionError}
         />
       )}
+
+      <AutoBanListPanel
+        scope={{ platform: "kick", channel }}
+        entries={autoBanEntries}
+        onError={setActionError}
+      />
     </>
   );
 }

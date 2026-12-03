@@ -472,6 +472,7 @@ type kickBannedDTO struct {
 // (Kick's virtual currency) in the channel — Kick's equivalent of a
 // Twitch Cheer/Bits.
 type kicksGiftedDTO struct {
+	noticeMeta
 	Channel     string `json:"channel"`
 	DisplayName string `json:"displayName"`
 	Amount      int    `json:"amount"`
@@ -550,6 +551,10 @@ func (s *Server) handleKickChatStream(w http.ResponseWriter, r *http.Request) {
 	// channel since it started up, including bans (whose users'
 	// messages recordKickBan has already marked deleted).
 	writeKickHistory(w, channel, s.kickChatHistory.recent(broadcasterID), s.kickBanHistory.recent(broadcasterID))
+	// Likewise the gift subs and Kicks that feed the notifications window.
+	for _, notice := range s.kickNoticeHistory.recent(broadcasterID) {
+		writeKickStreamEvent(w, channel, notice.streamEvent())
+	}
 	flusher.Flush()
 
 	keepalive := time.NewTicker(30 * time.Second)
@@ -654,6 +659,7 @@ func writeKickStreamEvent(w http.ResponseWriter, channel string, ev kickStreamEv
 			name = "An anonymous gifter"
 		}
 		writeSSE(w, "giftsub", giftSubDTO{
+			noticeMeta:  ev.notice,
 			Channel:     channel,
 			DisplayName: name,
 			Count:       len(g.Giftees),
@@ -661,6 +667,7 @@ func writeKickStreamEvent(w http.ResponseWriter, channel string, ev kickStreamEv
 	case "kicksgifted":
 		k := ev.kicksGifted
 		writeSSE(w, "kicksgifted", kicksGiftedDTO{
+			noticeMeta:  ev.notice,
 			Channel:     channel,
 			DisplayName: k.Sender.Username,
 			Amount:      k.Gift.Amount,

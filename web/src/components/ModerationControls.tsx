@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { banChatter, deleteChatMessage, timeoutChatter, unbanChatter } from "../lib/api";
+import { noteBanMessage } from "../lib/autoBan";
 import { recordBan } from "../lib/moderationActionsStore";
 
 const TIMEOUT_PRESETS: { label: string; seconds: number }[] = [
@@ -12,6 +13,9 @@ const TIMEOUT_PRESETS: { label: string; seconds: number }[] = [
 type Props = {
   channel: string;
   messageId: string;
+  /** The message the card was opened from: what a ban made here is
+   * recorded as being for (see noteBanMessage). */
+  messageText: string;
   userId: string;
   /** Labels the undo toast and user card entry. */
   username: string;
@@ -24,7 +28,14 @@ type Props = {
  * ChatPanel.canModerateMessage). Twitch still enforces this
  * authoritatively server-side — these are just the client-side controls
  * for making the calls. */
-export function ModerationControls({ channel, messageId, userId, username, onError }: Props) {
+export function ModerationControls({
+  channel,
+  messageId,
+  messageText,
+  userId,
+  username,
+  onError,
+}: Props) {
   const [busy, setBusy] = useState(false);
   const target = { platform: "twitch" as const, scope: channel, userId, username };
   const unban = () => unbanChatter(channel, userId);
@@ -90,6 +101,7 @@ export function ModerationControls({ channel, messageId, userId, username, onErr
           run(async () => {
             await banChatter(channel, userId);
             recordBan(target, "ban", unban);
+            noteBanMessage({ platform: "twitch", channel }, messageText, [userId]);
           })
         }
       >

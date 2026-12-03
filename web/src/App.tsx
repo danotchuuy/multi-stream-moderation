@@ -21,6 +21,7 @@ import {
 import { PlatformSection } from "./components/PlatformSection";
 import { NotificationsPanel } from "./components/NotificationsPanel";
 import { UndoToasts } from "./components/UndoToasts";
+import { AutoBanPrompts } from "./components/AutoBanPrompts";
 import { ConnectTwitch } from "./components/ConnectTwitch";
 import { ChannelPicker } from "./components/ChannelPicker";
 import { ChatPanel } from "./components/ChatPanel";
@@ -290,6 +291,7 @@ function App() {
           {!youtubeLoading && youtubeUser && youtubeStream && (
             <YouTubeChatPanel
               liveChatId={youtubeStream.liveChatId}
+              broadcasterChannelId={youtubeStream.channelId}
               channelTitle={youtubeStream.channelTitle}
               canModerate
               viewerIsBroadcaster={youtubeViewerIsBroadcaster}
@@ -300,6 +302,7 @@ function App() {
         </PlatformSection>
       </div>
 
+      <AutoBanPrompts />
       <UndoToasts />
     </main>
   );

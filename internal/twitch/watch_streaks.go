@@ -21,6 +21,8 @@ const ircWebSocketURL = "wss://irc-ws.chat.twitch.tv:443"
 // of arriving over the EventSub session everything else in this package
 // uses.
 type WatchStreakEvent struct {
+	// ID is Twitch's ID for the notice (the IRC "id" tag).
+	ID          string
 	Login       string
 	DisplayName string
 	// Streak is how many consecutive streams the viewer has watched.
@@ -174,6 +176,7 @@ func (s *WatchStreakSession) handleLine(line string) bool {
 		}
 	}
 	event := WatchStreakEvent{
+		ID:          tags["id"],
 		Login:       tags["login"],
 		DisplayName: tags["display-name"],
 		Streak:      streak,

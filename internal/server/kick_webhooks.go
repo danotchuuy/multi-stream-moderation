@@ -503,6 +503,9 @@ type kickStreamEvent struct {
 	banned      kickBannedDTO
 	giftSubs    kickSubscriptionGiftsEvent
 	kicksGifted kickKicksGiftedEvent
+	// notice identifies and timestamps a giftsub/kicksgifted event (see
+	// noticeMeta); unset for the other kinds.
+	notice noticeMeta
 }
 
 // kickHub fans webhook deliveries for a broadcaster out to every browser
@@ -634,12 +637,18 @@ func (s *Server) handleKickWebhook(w http.ResponseWriter, r *http.Request) {
 	case kickEventSubscriptionGifts:
 		var gift kickSubscriptionGiftsEvent
 		if err := json.Unmarshal(body, &gift); err == nil {
-			s.kickHub.publish(gift.Broadcaster.UserID, kickStreamEvent{kind: "giftsub", giftSubs: gift})
+			// Kick's message ID is the same on a redelivery, so a retried
+			// webhook isn't recorded (or shown) twice.
+			saved := kickSavedNotice{Meta: noticeMeta{EventID: messageID, EventTime: time.Now().UnixMilli()}, GiftSubs: &gift}
+			s.kickHub.publish(gift.Broadcaster.UserID, saved.streamEvent())
+			s.kickNoticeHistory.add(gift.Broadcaster.UserID, saved)
 		}
 	case kickEventKicksGifted:
 		var kicks kickKicksGiftedEvent
 		if err := json.Unmarshal(body, &kicks); err == nil {
-			s.kickHub.publish(kicks.Broadcaster.UserID, kickStreamEvent{kind: "kicksgifted", kicksGifted: kicks})
+			saved := kickSavedNotice{Meta: noticeMeta{EventID: messageID, EventTime: time.Now().UnixMilli()}, KicksGifted: &kicks}
+			s.kickHub.publish(kicks.Broadcaster.UserID, saved.streamEvent())
+			s.kickNoticeHistory.add(kicks.Broadcaster.UserID, saved)
 		}
 	}
 

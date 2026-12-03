@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -169,6 +170,7 @@ type clearChatDTO struct {
 // "raid": another channel's broadcaster raided this one, bringing their
 // viewers along.
 type raidDTO struct {
+	noticeMeta
 	Channel     string `json:"channel"`
 	DisplayName string `json:"displayName"`
 	Login       string `json:"login"`
@@ -181,6 +183,7 @@ type raidDTO struct {
 // connection rather than the EventSub session everything else here
 // uses.
 type watchStreakDTO struct {
+	noticeMeta
 	Channel     string `json:"channel"`
 	Login       string `json:"login"`
 	DisplayName string `json:"displayName"`
@@ -196,6 +199,7 @@ type watchStreakDTO struct {
 // channel.subscription.gifts webhook — deliberately reporting only the
 // gifter and how many subs, never who each one went to.
 type giftSubDTO struct {
+	noticeMeta
 	Channel     string `json:"channel"`
 	DisplayName string `json:"displayName"`
 	Count       int    `json:"count"`
@@ -208,6 +212,7 @@ type giftSubDTO struct {
 // been subscribed: 1 for a first-time sub, or the resub's all-time
 // cumulative total otherwise.
 type subDTO struct {
+	noticeMeta
 	Channel      string `json:"channel"`
 	DisplayName  string `json:"displayName"`
 	Tier         string `json:"tier"`
@@ -225,6 +230,7 @@ type subDTO struct {
 // cheerDTO mirrors a channel.cheer notification: a viewer cheered
 // Bits. DisplayName is a placeholder when the cheer was anonymous.
 type cheerDTO struct {
+	noticeMeta
 	Channel     string `json:"channel"`
 	DisplayName string `json:"displayName"`
 	Bits        int    `json:"bits"`
@@ -436,7 +442,16 @@ func (s *Server) handleChatStream(w http.ResponseWriter, r *http.Request) {
 	for _, dto := range s.twitchChatHistory.recent(broadcasterID) {
 		writeSSE(w, "message", dto)
 	}
+	// Likewise the subs, raids, cheers and so on that feed the
+	// notifications window.
+	for _, notice := range s.twitchNoticeHistory.recent(broadcasterID) {
+		notice.writeTo(w)
+	}
 	flusher.Flush()
+
+	// Every moderator watching gets their own copy of each event from
+	// Twitch; the cache keeps one, by ID.
+	recordNotice := func(n savedNotice) { s.twitchNoticeHistory.add(broadcasterID, n) }
 
 	keepalive := time.NewTicker(30 * time.Second)
 	defer keepalive.Stop()
@@ -458,7 +473,11 @@ func (s *Server) handleChatStream(w http.ResponseWriter, r *http.Request) {
 				watchStreakEvents = nil
 				continue
 			}
-			writeSSE(w, "watchstreak", watchStreakDTO{
+			id := ev.ID
+			if id == "" {
+				id = noticeFallbackID("watchstreak", ev.Login, strconv.Itoa(ev.Streak), ev.Message)
+			}
+			writeNotice(w, recordNotice, "watchstreak", id, &watchStreakDTO{
 				Channel:     channel,
 				Login:       ev.Login,
 				DisplayName: ev.DisplayName,
@@ -481,7 +500,7 @@ func (s *Server) handleChatStream(w http.ResponseWriter, r *http.Request) {
 				// going stale.
 				return
 			}
-			if dto := writeTwitchNotification(w, channel, n, badges); dto != nil {
+			if dto := relayTwitchNotification(w, channel, n, badges, recordNotice); dto != nil {
 				s.twitchChatHistory.add(broadcasterID, *dto)
 			}
 			flusher.Flush()
@@ -500,6 +519,13 @@ func (s *Server) handleChatStream(w http.ResponseWriter, r *http.Request) {
 // so the caller can record it into Server.twitchChatHistory; nil for
 // every other notification type.
 func writeTwitchNotification(w http.ResponseWriter, channel string, n twitch.Notification, badges twitchBadgeCatalog) *chatMessageDTO {
+	return relayTwitchNotification(w, channel, n, badges, nil)
+}
+
+// relayTwitchNotification is writeTwitchNotification, additionally
+// handing each notice bound for the notifications window (a sub, raid,
+// cheer, ...) to record, if set, to keep for replay.
+func relayTwitchNotification(w http.ResponseWriter, channel string, n twitch.Notification, badges twitchBadgeCatalog, record func(savedNotice)) *chatMessageDTO {
 	switch n.Type {
 	case "channel.chat.message":
 		var m twitch.ChatMessage
@@ -566,9 +592,13 @@ func writeTwitchNotification(w http.ResponseWriter, channel string, n twitch.Not
 		if err := json.Unmarshal(n.Event, &note); err != nil {
 			return nil
 		}
+		id := note.MessageID
+		if id == "" {
+			id = noticeFallbackID(note.NoticeType, string(n.Event))
+		}
 		switch {
 		case note.NoticeType == "raid" && note.Raid != nil:
-			writeSSE(w, "raid", raidDTO{
+			writeNotice(w, record, "raid", id, &raidDTO{
 				Channel:     channel,
 				DisplayName: note.Raid.UserName,
 				Login:       note.Raid.UserLogin,
@@ -576,7 +606,7 @@ func writeTwitchNotification(w http.ResponseWriter, channel string, n twitch.Not
 			})
 
 		case note.NoticeType == "community_sub_gift" && note.CommunitySubGift != nil:
-			writeSSE(w, "giftsub", giftSubDTO{
+			writeNotice(w, record, "giftsub", id, &giftSubDTO{
 				Channel:     channel,
 				DisplayName: twitchNotificationGifterName(note),
 				Count:       note.CommunitySubGift.Total,
@@ -588,14 +618,14 @@ func writeTwitchNotification(w http.ResponseWriter, channel string, n twitch.Not
 			// those), but the community_sub_gift case above already
 			// reports that batch as a whole, so those are skipped here
 			// to avoid double-counting.
-			writeSSE(w, "giftsub", giftSubDTO{
+			writeNotice(w, record, "giftsub", id, &giftSubDTO{
 				Channel:     channel,
 				DisplayName: twitchNotificationGifterName(note),
 				Count:       1,
 			})
 
 		case note.NoticeType == "sub" && note.Sub != nil:
-			writeSSE(w, "sub", subDTO{
+			writeNotice(w, record, "sub", id, &subDTO{
 				Channel:     channel,
 				DisplayName: note.ChatterUserName,
 				Tier:        twitchSubTierLabel(note.Sub.SubTier, note.Sub.IsPrime),
@@ -603,7 +633,7 @@ func writeTwitchNotification(w http.ResponseWriter, channel string, n twitch.Not
 			})
 
 		case note.NoticeType == "resub" && note.Resub != nil:
-			writeSSE(w, "sub", subDTO{
+			writeNotice(w, record, "sub", id, &subDTO{
 				Channel:      channel,
 				DisplayName:  note.ChatterUserName,
 				Tier:         twitchSubTierLabel(note.Resub.SubTier, note.Resub.IsPrime),
@@ -624,7 +654,7 @@ func writeTwitchNotification(w http.ResponseWriter, channel string, n twitch.Not
 		if c.IsAnonymous || name == "" {
 			name = "An anonymous cheerer"
 		}
-		writeSSE(w, "cheer", cheerDTO{
+		writeNotice(w, record, "cheer", noticeFallbackID("cheer", string(n.Event)), &cheerDTO{
 			Channel:     channel,
 			DisplayName: name,
 			Bits:        c.Bits,

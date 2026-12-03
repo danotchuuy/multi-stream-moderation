@@ -2,7 +2,12 @@ import { useCallback, useEffect, useState } from "react";
 import type { ChatMessage } from "./api";
 import type { ChatFragment } from "./chatDecorations";
 import { formatDuration } from "./formatTime";
-import { clearNotifications, pushNotification } from "./notificationsStore";
+import {
+  clearNotifications,
+  noticeIdentity,
+  pushNotification,
+  type NoticeMeta,
+} from "./notificationsStore";
 
 const MAX_MESSAGES = 1000;
 
@@ -23,7 +28,7 @@ export type DisplayMessage = ChatMessage & {
   seq: number;
 };
 
-type RaidEvent = {
+type RaidEvent = NoticeMeta & {
   channel: string;
   displayName: string;
   login: string;
@@ -33,7 +38,7 @@ type RaidEvent = {
 /** A single gift or a batch gifted at once — just the gifter and how
  * many, never who each one went to (see giftSubDTO in
  * internal/server/handlers_chat.go). */
-type GiftSubEvent = {
+type GiftSubEvent = NoticeMeta & {
   channel: string;
   displayName: string;
   count: number;
@@ -43,7 +48,7 @@ type GiftSubEvent = {
  * internal/server/handlers_chat.go. months is how long the subscriber
  * has been subscribed: 1 for a first-time sub, or the resub's all-time
  * cumulative total otherwise. */
-type SubEvent = {
+type SubEvent = NoticeMeta & {
   channel: string;
   displayName: string;
   tier: string;
@@ -79,7 +84,7 @@ export type AutomodHeldMessage = {
  * has no equivalent event for this (see twitch.ConnectWatchStreaks in
  * internal/twitch/watch_streaks.go) — that's invisible from here, it
  * just arrives as its own SSE event type. */
-type WatchStreakEvent = {
+type WatchStreakEvent = NoticeMeta & {
   channel: string;
   login: string;
   displayName: string;
@@ -92,7 +97,7 @@ type WatchStreakEvent = {
 /** A Bits cheer — mirrors cheerDTO in internal/server/handlers_chat.go.
  * DisplayName is already an anonymous placeholder when the cheer was
  * anonymous, so this needs no separate flag for that. */
-type CheerEvent = {
+type CheerEvent = NoticeMeta & {
   channel: string;
   displayName: string;
   bits: number;
@@ -169,7 +174,12 @@ export function useChatStream(channel: string | null) {
 
     source.addEventListener("message", (event) => {
       const msg = JSON.parse((event as MessageEvent).data) as ChatMessage;
-      setMessages((prev) => pushCapped(prev, msg));
+      // The server replays its recent history on every (re)connect —
+      // including to the process that replaces it in a deploy — so a
+      // reconnecting stream sees messages it's already showing.
+      setMessages((prev) =>
+        prev.some((m) => m.id === msg.id) ? prev : pushCapped(prev, msg),
+      );
     });
 
     source.addEventListener("clearmsg", (event) => {
@@ -220,24 +230,22 @@ export function useChatStream(channel: string | null) {
     source.addEventListener("raid", (event) => {
       const raid = JSON.parse((event as MessageEvent).data) as RaidEvent;
       pushNotification({
-        id: `raid-${Date.now()}-${raid.login}`,
+        ...noticeIdentity("twitch-raid", raid, raid.login),
         platform: "twitch",
         kind: "raid",
         channel: raid.channel,
         text: `${raid.displayName || "a channel"} is raiding with ${raid.viewerCount.toLocaleString()} viewer${raid.viewerCount === 1 ? "" : "s"}!`,
-        timestamp: Date.now(),
       });
     });
 
     source.addEventListener("giftsub", (event) => {
       const gift = JSON.parse((event as MessageEvent).data) as GiftSubEvent;
       pushNotification({
-        id: `giftsub-${Date.now()}-${gift.displayName}`,
+        ...noticeIdentity("twitch-giftsub", gift, gift.displayName),
         platform: "twitch",
         kind: "giftsub",
         channel: gift.channel,
         text: `${gift.displayName || "Someone"} gifted ${gift.count} sub${gift.count === 1 ? "" : "s"}!`,
-        timestamp: Date.now(),
       });
     });
 
@@ -250,14 +258,13 @@ export function useChatStream(channel: string | null) {
           }!`
         : `${name} subscribed at ${sub.tier}!`;
       pushNotification({
-        id: `sub-${Date.now()}-${sub.displayName}`,
+        ...noticeIdentity("twitch-sub", sub, sub.displayName),
         platform: "twitch",
         kind: "sub",
         channel: sub.channel,
         text,
         message: sub.isResub ? sub.message : undefined,
         messageFragments: sub.isResub ? sub.fragments : undefined,
-        timestamp: Date.now(),
       });
     });
 
@@ -265,14 +272,13 @@ export function useChatStream(channel: string | null) {
       const streak = JSON.parse((event as MessageEvent).data) as WatchStreakEvent;
       const name = streak.displayName || streak.login || "A viewer";
       pushNotification({
-        id: `watchstreak-${Date.now()}-${streak.login}`,
+        ...noticeIdentity("twitch-watchstreak", streak, streak.login),
         platform: "twitch",
         kind: "watchstreak",
         channel: streak.channel,
         text: `${name} is on a ${streak.streak}-stream watch streak!`,
         message: streak.message,
         messageFragments: streak.fragments,
-        timestamp: Date.now(),
       });
     });
 
@@ -280,12 +286,11 @@ export function useChatStream(channel: string | null) {
       const cheer = JSON.parse((event as MessageEvent).data) as CheerEvent;
       const messageText = cheer.message ? `: "${cheer.message}"` : "";
       pushNotification({
-        id: `cheer-${Date.now()}-${cheer.displayName}`,
+        ...noticeIdentity("twitch-cheer", cheer, cheer.displayName),
         platform: "twitch",
         kind: "cheer",
         channel: cheer.channel,
         text: `${cheer.displayName} cheered ${cheer.bits.toLocaleString()} bit${cheer.bits === 1 ? "" : "s"}${messageText}`,
-        timestamp: Date.now(),
       });
     });
 

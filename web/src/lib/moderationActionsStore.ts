@@ -18,6 +18,9 @@ export type ModAction = {
   userId: string;
   username: string;
   kind: "ban" | "timeout" | "unban";
+  /** Set on a ban the auto-ban list made (see useAutoBan), rather than
+   * one this viewer clicked. */
+  auto?: boolean;
   /** Human-readable timeout length, e.g. "10m". */
   duration?: string;
   timestamp: number;

@@ -57,6 +57,21 @@ func main() {
 		}
 	}
 
+	// Chat history and the auto-ban lists default to living beside the
+	// session store, which is already the one directory this server is
+	// set up to write to (a mounted volume, in a container).
+	chatHistoryFile := os.Getenv("CHAT_HISTORY_FILE")
+	autoBanFile := os.Getenv("AUTOBAN_FILE")
+	if sessionStoreFile != "" {
+		dataDir := filepath.Dir(sessionStoreFile)
+		if chatHistoryFile == "" {
+			chatHistoryFile = filepath.Join(dataDir, "chat-history.json")
+		}
+		if autoBanFile == "" {
+			autoBanFile = filepath.Join(dataDir, "auto-ban.json")
+		}
+	}
+
 	cookieSecure := strings.HasPrefix(redirectURL, "https://")
 	if v := os.Getenv("COOKIE_SECURE"); v != "" {
 		if parsed, err := strconv.ParseBool(v); err == nil {
@@ -84,6 +99,8 @@ func main() {
 		YouTubeClientSecret:     os.Getenv("YOUTUBE_CLIENT_SECRET"),
 		YouTubeRedirectURL:      youtubeRedirectURL,
 		YouTubeSessionStoreFile: youtubeSessionStoreFile,
+		ChatHistoryFile:         chatHistoryFile,
+		AutoBanFile:             autoBanFile,
 	}
 	if config.TwitchClientID == "" {
 		log.Printf("Missing twitch client id.")

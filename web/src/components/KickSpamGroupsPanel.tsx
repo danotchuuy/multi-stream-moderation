@@ -8,6 +8,7 @@ import {
   deleteKickChatMessage,
   timeoutKickChatter,
 } from "../lib/kickApi";
+import { noteBanMessage } from "../lib/autoBan";
 
 const TIMEOUT_PRESETS: { label: string; minutes: number }[] = [
   { label: "1m", minutes: 1 },
@@ -129,9 +130,18 @@ function GroupRow({ channel, group, onDeleted, onError }: GroupRowProps) {
           className="mod-button mod-button-danger"
           disabled={busy}
           onClick={() =>
-            withBusy(() =>
-              runAll(senders, (s) => banKickChatter(channel, s.userId, s.username), onError),
-            )
+            withBusy(async () => {
+              const banned: string[] = [];
+              await runAll(
+                senders,
+                async (s) => {
+                  await banKickChatter(channel, s.userId, s.username);
+                  banned.push(String(s.userId));
+                },
+                onError,
+              );
+              noteBanMessage({ platform: "kick", channel }, group.text, banned);
+            })
           }
         >
           Ban all

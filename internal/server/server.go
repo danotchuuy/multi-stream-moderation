@@ -87,6 +87,15 @@ type Config struct {
 	// are persisted, encrypted — the YouTube equivalent of
 	// SessionStoreFile.
 	YouTubeSessionStoreFile string
+
+	// ChatHistoryFile is where recent chat is written on shutdown and
+	// read back on startup, so a deploy doesn't blank the chat windows
+	// (see chat_snapshot.go). Not persisted if left empty.
+	ChatHistoryFile string
+	// AutoBanFile is where each moderator's auto-ban lists, and the
+	// record of which messages they've banned people for, are kept (see
+	// autoban.go). Kept in memory only if left empty.
+	AutoBanFile string
 }
 
 // Server bundles the HTTP server and its dependencies.
@@ -135,6 +144,12 @@ type Server struct {
 	// their sender's ban. See kick_bans.go.
 	kickBanHistory *chatHistoryCache[int64, kickBannedDTO]
 	kickRecentBans *kickRecentBans
+	// twitchNoticeHistory and kickNoticeHistory hold each channel's
+	// recent subs, gifts, raids and so on — what the UI's notifications
+	// window shows — replayed like chat history. YouTube's are already
+	// part of its hub's backlog. See notice_history.go.
+	twitchNoticeHistory *chatHistoryCache[string, savedNotice]
+	kickNoticeHistory   *chatHistoryCache[int64, kickSavedNotice]
 	// kickSubscriptionLocks holds a *sync.Mutex per broadcaster ID; see
 	// lockKickSubscriptions.
 	kickSubscriptionLocks sync.Map
@@ -166,6 +181,13 @@ type Server struct {
 	// shared by every tab watching that chat (see youtube_chat_hub.go).
 	youtubeHubsMu sync.Mutex
 	youtubeHubs   map[string]*youtubeChatHub
+	// youtubeResume holds, per live chat ID, the backlog and stream
+	// position the previous process saved (see chat_snapshot.go), handed
+	// to that chat's hub the first time a tab reopens it.
+	youtubeResume map[string]youtubeChatHubResume
+
+	// autoBan holds each moderator's auto-ban lists (see autoban.go).
+	autoBan *autoBanStore
 }
 
 // New builds a Server ready to serve.
@@ -197,10 +219,15 @@ func New(cfg Config) *Server {
 		kickBanHistory:    newChatHistoryCache[int64, kickBannedDTO](chatHistoryLimit, func(b kickBannedDTO) string { return b.ID }),
 		kickRecentBans:    newKickRecentBans(),
 
+		twitchNoticeHistory: newChatHistoryCache[string, savedNotice](noticeHistoryLimit, func(n savedNotice) string { return n.ID }),
+		kickNoticeHistory:   newChatHistoryCache[int64, kickSavedNotice](noticeHistoryLimit, func(n kickSavedNotice) string { return n.Meta.EventID }),
+
 		youtubeAuth:   newYouTubeAuthStore(cfg.YouTubeSessionStoreFile, cfg.SessionEncryptionKey),
 		youtubeBanIDs: newYouTubeBanIDs(),
 		userInfo:      newUserInfoCache(),
+		autoBan:       newAutoBanStore(cfg.AutoBanFile),
 	}
+	s.loadChatSnapshot()
 	s.routes()
 
 	// Best-effort and non-blocking: this shouldn't delay startup or stop
@@ -257,6 +284,12 @@ func (s *Server) ListenAndServe() error {
 		return err
 	case <-ctx.Done():
 	}
+
+	// Saved first, so it's on disk even if the rest of shutdown outlasts
+	// the grace period and the process is killed — then again at the
+	// end, to pick up anything that arrived while connections drained.
+	s.saveChatSnapshot()
+	defer s.saveChatSnapshot()
 
 	s.clearKickWebhookSubscriptionsBestEffort("shutdown")
 
@@ -324,6 +357,12 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/youtube/timeouts", s.handleTimeoutYouTubeUser)
 	s.mux.HandleFunc("DELETE /api/youtube/bans", s.handleUnbanYouTubeUser)
 	s.mux.HandleFunc("GET /api/youtube/users/{id}", s.handleGetYouTubeUser)
+
+	s.mux.HandleFunc("GET /api/autoban/{platform}", s.handleGetAutoBanList)
+	s.mux.HandleFunc("POST /api/autoban/{platform}/bans", s.handleRecordBanMessage)
+	s.mux.HandleFunc("POST /api/autoban/{platform}/entries", s.handleAddAutoBanEntry)
+	s.mux.HandleFunc("DELETE /api/autoban/{platform}/entries", s.handleRemoveAutoBanEntry)
+	s.mux.HandleFunc("POST /api/autoban/{platform}/dismissals", s.handleDismissAutoBanSuggestion)
 
 	if info, err := os.Stat(s.cfg.UIDistDir); err == nil && info.IsDir() {
 		s.mux.Handle("/", http.FileServer(http.Dir(s.cfg.UIDistDir)))

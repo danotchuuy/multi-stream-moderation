@@ -4,7 +4,15 @@ import { useAutoScroll } from "../lib/useAutoScroll";
 import { formatClockTime } from "../lib/formatTime";
 import { useShowTimestamps } from "../lib/settingsStore";
 import { useTwitchSpamGroups } from "../lib/useTwitchSpamGroups";
-import { fetchChatEmotes, fetchTwitchUser, sendChatMessage, unbanChatter } from "../lib/api";
+import {
+  banChatter,
+  fetchChatEmotes,
+  fetchTwitchUser,
+  sendChatMessage,
+  unbanChatter,
+} from "../lib/api";
+import { useAutoBan } from "../lib/autoBan";
+import { AutoBanListPanel } from "./AutoBanListPanel";
 import { ModerationControls } from "./ModerationControls";
 import { ChatBadges } from "./ChatBadges";
 import { ChatMessageText } from "./ChatMessageText";
@@ -76,6 +84,17 @@ export function ChatPanel({
   const { ref: chatLogRef, onScroll } = useAutoScroll(messages);
   const spamGroups = useTwitchSpamGroups(messages, viewerIsBroadcaster);
   const showTimestamps = useShowTimestamps();
+  const autoBanEntries = useAutoBan({
+    platform: "twitch",
+    channel,
+    enabled: canModerate,
+    messages,
+    actionScope: channel,
+    target: (m) => ({ userId: m.userId, username: m.displayName || m.username }),
+    ban: (m) => banChatter(channel, m.userId),
+    unban: (m) => unbanChatter(channel, m.userId),
+    onError: setActionError,
+  });
 
   return (
     <>
@@ -195,6 +214,7 @@ export function ChatPanel({
                           <ModerationControls
                             channel={channel}
                             messageId={m.id}
+                            messageText={m.text}
                             userId={m.userId}
                             username={m.displayName || m.username}
                             onError={setActionError}
@@ -238,6 +258,12 @@ export function ChatPanel({
       {canModerate && (
         <TwitchSpamGroupsPanel channel={channel} groups={spamGroups} onError={setActionError} />
       )}
+
+      <AutoBanListPanel
+        scope={{ platform: "twitch", channel }}
+        entries={autoBanEntries}
+        onError={setActionError}
+      />
     </>
   );
 }
