@@ -288,13 +288,17 @@
   gap: 0.35rem;
 }
 
+/* A row reads as one run of text — badges, "username:", then the
+   message — that wraps like a paragraph, with continuation lines back
+   at the row's left edge. It used to be a flex row with the message as
+   the flexible item, which left a long username next to a message
+   squeezed into a few characters' width. The pieces that need a line
+   of their own (timestamp, reply context, user card) are blocks. */
 .chat-log li {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
   padding: 0.3rem 0.5rem;
   border-radius: 4px;
-  word-break: break-word;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
 }
 
 /* Deliberately not :nth-child(odd) — the log is a sliding window
@@ -318,16 +322,20 @@
   padding-left: calc(0.5rem - 3px);
 }
 
-/* flex-basis: 100% forces this to claim its own line in the row's
-   flex-wrap: wrap container (see .chat-log li), pushing the badges/
-   username/text that follow it onto the next line instead of widening
-   the row to fit them all on one. */
+/* On its own line above the badges/username/text. */
 .chat-timestamp {
-  flex: 0 0 100%;
+  display: block;
   color: var(--faint-fg);
   font-variant-numeric: tabular-nums;
   font-size: 0.75em;
+  line-height: 1.2;
   margin-bottom: 0.15rem;
+}
+
+/* Where a timestamp sits beside text rather than above a chat row. */
+.spam-group .chat-timestamp,
+.user-card-list .chat-timestamp {
+  display: inline;
 }
 
 .chat-badges {
@@ -335,6 +343,7 @@
   align-items: center;
   gap: 0.15rem;
   margin-right: 0.35rem;
+  vertical-align: middle;
 }
 
 .chat-badge {
@@ -355,6 +364,13 @@
   margin-right: 0.4rem;
 }
 
+/* "username:" — the colon belongs to the name, so the two never end up
+   on different lines. Only on the clickable name in a chat row; the
+   AutoMod queue lays its own rows out differently. */
+.chat-user-button::after {
+  content: ":";
+}
+
 .chat-user-button {
   /* Reset button chrome so a moderator's clickable username still
      looks like plain text, not a form control. */
@@ -363,6 +379,11 @@
   padding: 0;
   font: inherit;
   cursor: pointer;
+  /* A button doesn't wrap its label by default; a very long name has
+     to, and should break from the left like the text around it. */
+  white-space: normal;
+  text-align: left;
+  overflow-wrap: anywhere;
 }
 
 .chat-user-button:hover,
@@ -371,7 +392,7 @@
 }
 
 .chat-text {
-  flex: 1;
+  display: inline;
 }
 
 .chat-emote {
@@ -475,10 +496,8 @@
 }
 
 .chat-reply-context {
-  /* Forces its own line at the top of the (flex-wrap) message row,
-     rather than sitting inline before the badges/username/text. */
-  flex: 1 0 100%;
-  order: -1;
+  /* Its own line above the badges/username/text. */
+  display: block;
   font-size: 0.78rem;
   color: var(--muted-fg);
   word-break: break-word;
@@ -527,6 +546,7 @@
   padding: 0.05rem 0.4rem;
   border-radius: 999px;
   margin-right: 0.4rem;
+  vertical-align: middle;
   white-space: nowrap;
 }
 
@@ -557,7 +577,7 @@
    rather than inline beside them. A wrapper rather than the tag itself
    so the pill keeps its own width instead of stretching to the row's. */
 .chat-source-line {
-  flex: 0 0 100%;
+  display: block;
   margin-bottom: 0.15rem;
 }
 
@@ -1227,7 +1247,7 @@
 /* User card (UserCard.tsx): expands under the clicked message, taking a
    full line of the flex-wrap message row. */
 .user-card {
-  flex-basis: 100%;
+  display: block;
   margin: 0.35rem 0 0.25rem;
   padding: 0.6rem 0.75rem;
   border: 1px solid var(--border);
