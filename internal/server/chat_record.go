@@ -38,6 +38,14 @@ const (
 	chatRecordUnban      = "unban"
 	chatRecordDelete     = "delete"
 
+	// chatRecordBotFlag and chatRecordNotBot are the trial of flagging
+	// possible bots from their first message (see botSuspicion.ts in
+	// the UI): a dashboard flagged the chatter, and a moderator said
+	// the flag was wrong. Set against the bans that follow, these are
+	// how the flag's hit and false-alarm rates get measured.
+	chatRecordBotFlag = "botflag"
+	chatRecordNotBot  = "notbot"
+
 	chatRecordFilePrefix = "kick-"
 	chatRecordFileSuffix = ".jsonl"
 	chatRecordDayLayout  = "2006-01-02"
@@ -69,6 +77,10 @@ type chatRecordEntry struct {
 	Moderator       string `json:"moderator,omitempty"`
 	Reason          string `json:"reason,omitempty"`
 	DurationMinutes int    `json:"durationMinutes,omitempty"`
+
+	// Bot-flag fields: how strongly the chatter was flagged, and why.
+	Score   int      `json:"score,omitempty"`
+	Reasons []string `json:"reasons,omitempty"`
 }
 
 // chatRecorder appends chatRecordEntry lines to the current day's file

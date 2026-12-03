@@ -530,6 +530,20 @@
   white-space: nowrap;
 }
 
+/* Marks a chatter flagged as a possible spam bot (see botSuspicion.ts),
+   in the same warning colors as the repeated-messages panel. */
+.chat-tag-bot {
+  background: var(--spam-bg);
+  color: var(--fg);
+  border: 1px solid var(--spam-border);
+}
+
+.chat-quick-ban {
+  margin-right: 0.4rem;
+  padding: 0 0.4rem;
+  font-size: 0.75rem;
+}
+
 .chat-tag-first {
   background: var(--first-chat-bg);
   color: var(--first-chat-fg);
@@ -1166,9 +1180,48 @@
   gap: 0.75rem;
 }
 
-.autoban-entry .spam-group-text {
+.autoban-entry-body {
   flex: 1;
   min-width: 0;
+}
+
+.autoban-entry .spam-group-meta {
+  margin-bottom: 0;
+}
+
+/* The panel is a <details>: its heading is the toggle. */
+.autoban-panel > summary {
+  cursor: pointer;
+}
+
+.autoban-panel > summary h2 {
+  display: inline;
+}
+
+.autoban-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+
+.autoban-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 0.4rem 0.5rem;
+  border: 1px solid var(--input-border);
+  border-radius: 4px;
+  background: var(--control-bg);
+  color: var(--control-fg);
+  font: inherit;
+  resize: vertical;
+}
+
+.autoban-form-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
 }
 
 /* User card (UserCard.tsx): expands under the clicked message, taking a

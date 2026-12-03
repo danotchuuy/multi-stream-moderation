@@ -234,6 +234,26 @@ that is the only chat this server receives. Like `chat-history.json`
 it isn't encrypted. Turning the setting off stops recording but leaves
 existing files in place; delete the directory to remove them.
 
+### Possible-bot flag (Kick, on trial)
+
+Some Kick spam bots open with a friendly greeting that's worded
+differently nearly every time, then post their pitch a second later.
+The Kick panel flags an account as a possible bot from that first
+message, by scoring several weak signals together: a chatter with no
+earlier messages and no badges, a generated-looking name (words then a
+run of digits), a message that opens with a greeting, ends with an
+emoji and compliments the stream, and arrival on the bots' roughly
+35-minute schedule. The scoring is in `web/src/lib/botSuspicion.ts`.
+
+A flagged chatter gets a "bot?" tag and a one-click **Ban** button on
+their messages, and a row in the "Possible bots" section under the
+chat, which also has **Not a bot** to clear a false alarm.
+
+It never bans by itself. While Kick chat recording is on (below), every
+flag and every "Not a bot" is written to the record alongside the bans,
+so how often the flag is right can be measured before it's allowed to
+act.
+
 ### Auto-ban list
 
 Banning a chatter from a message's user card (or with "Ban all" on a
@@ -241,8 +261,19 @@ group of repeated messages) records which message the ban was for. Once
 you've banned more than one chatter over the same message, the app
 offers to add it to that channel's auto-ban list; from then on, anyone
 who posts that exact message (ignoring case and spacing) is banned
-automatically, with the usual Undo toast. The list shows under the chat
-panel, where entries can be removed.
+automatically, with the usual Undo toast.
+
+The list lives in the "Auto-ban list" section under each chat panel,
+where entries can be removed and added by hand — one per line, so a
+batch of stock spam lines can be pasted in at once. A hand-added entry
+can also:
+
+- **Match anywhere in a message**, for a phrase or a site name that
+  turns up inside otherwise varying text (at least 4 characters).
+- **Apply only to a chatter's first message**, for lines that are
+  harmless from a regular but a giveaway as an opener, like a spam
+  bot's stock greeting. "First" means first in the chat the dashboard
+  is currently holding (up to the last 1000 messages), not first ever.
 
 Lists are kept per signed-in account and channel in `auto-ban.json`,
 next to the session store (override with `AUTOBAN_FILE`). The bans are

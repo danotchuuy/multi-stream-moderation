@@ -242,6 +242,79 @@ type kickBanRequestDTO struct {
 	MessageText string `json:"messageText,omitempty"`
 }
 
+type kickBotFlagRequestDTO struct {
+	Channel   string `json:"channel"`
+	UserID    int64  `json:"userId"`
+	Username  string `json:"username"`
+	MessageID string `json:"messageId"`
+	Text      string `json:"text"`
+	// Verdict is "flag" (a dashboard flagged this chatter as a possible
+	// bot) or "notbot" (a moderator dismissed the flag).
+	Verdict string   `json:"verdict"`
+	Score   int      `json:"score"`
+	Reasons []string `json:"reasons"`
+}
+
+// handleKickBotFlag notes, in the chat record, that a dashboard flagged
+// a chatter as a possible bot or that a moderator dismissed the flag.
+// It takes no action on Kick: the record is how the flag is being
+// evaluated before it's trusted to do anything. A no-op, beyond
+// validation, while recording is off.
+func (s *Server) handleKickBotFlag(w http.ResponseWriter, r *http.Request) {
+	sess := s.kickSessionFromRequest(r)
+	if sess == nil {
+		http.Error(w, "not authenticated", http.StatusUnauthorized)
+		return
+	}
+
+	var req kickBotFlagRequestDTO
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&req); err != nil {
+		http.Error(w, "invalid request body", http.StatusBadRequest)
+		return
+	}
+	entryType := chatRecordBotFlag
+	switch req.Verdict {
+	case "flag":
+	case "notbot":
+		entryType = chatRecordNotBot
+	default:
+		http.Error(w, "verdict must be \"flag\" or \"notbot\"", http.StatusBadRequest)
+		return
+	}
+	if req.UserID == 0 {
+		http.Error(w, "userId is required", http.StatusBadRequest)
+		return
+	}
+	channel, err := normalizeKickChannel(req.Channel)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if len(req.Reasons) > 10 {
+		req.Reasons = req.Reasons[:10]
+	}
+
+	if s.chatRecord != nil {
+		broadcasterID, err := s.resolveKickBroadcasterID(r.Context(), sess.AccessToken, channel)
+		if err != nil {
+			http.Error(w, "could not resolve channel", http.StatusBadGateway)
+			return
+		}
+		s.chatRecord.add(chatRecordEntry{
+			Type:      entryType,
+			Channel:   broadcasterID,
+			MessageID: req.MessageID,
+			UserID:    req.UserID,
+			Username:  req.Username,
+			Text:      req.Text,
+			Moderator: sess.Username,
+			Score:     req.Score,
+			Reasons:   req.Reasons,
+		})
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 type kickTimeoutRequestDTO struct {
 	Channel         string `json:"channel"`
 	UserID          int64  `json:"userId"`

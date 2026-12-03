@@ -11,11 +11,21 @@ export type AutoBanScope = {
   channel: string;
 };
 
-/** One message on an auto-ban list. */
+/** One entry on an auto-ban list (see autoBanEntry in
+ * internal/server/autoban.go). */
 export type AutoBanEntry = {
   text: string;
   addedAt: number;
+  /** "contains" matches `text` anywhere inside a message; absent means
+   * the whole message has to match. */
+  match?: "contains";
+  /** Only applies to a chatter's first message in the chat. */
+  firstMessageOnly?: boolean;
 };
+
+/** The shortest phrase (not counting spaces) a "contains" entry may
+ * have. Mirrors autoBanMinContainsLength on the server. */
+export const MIN_CONTAINS_LENGTH = 4;
 
 /** An offer to add a message to the auto-ban list, raised once this
  * viewer has banned more than one chatter over it. */
@@ -135,8 +145,19 @@ export function closeAutoBanSuggestion(suggestion: AutoBanSuggestion): void {
   dropSuggestion(suggestion.id);
 }
 
-export async function removeAutoBanEntry(scope: AutoBanScope, text: string): Promise<void> {
-  const res = await request(scope, "/entries", "DELETE", { text });
+/** Adds an entry by hand, rather than from a suggestion. Adding one
+ * that's already there updates its first-message setting. */
+export async function addAutoBanEntry(
+  scope: AutoBanScope,
+  entry: Pick<AutoBanEntry, "text" | "match" | "firstMessageOnly">,
+): Promise<void> {
+  const res = await request(scope, "/entries", "POST", entry);
+  const data = (await res.json()) as { entries: AutoBanEntry[] };
+  setList(scope, data.entries ?? []);
+}
+
+export async function removeAutoBanEntry(scope: AutoBanScope, entry: AutoBanEntry): Promise<void> {
+  const res = await request(scope, "/entries", "DELETE", { text: entry.text, match: entry.match });
   const data = (await res.json()) as { entries: AutoBanEntry[] };
   setList(scope, data.entries ?? []);
 }
@@ -197,11 +218,17 @@ type UseAutoBanOptions<M extends AutoBanMessage> = AutoBanScope & {
  *
  * It runs in the dashboard rather than on the server, so it only acts
  * while a dashboard is open — which is also the only time chat is being
- * relayed at all. Returns the list, for AutoBanListPanel. */
+ * relayed at all. Returns the list, for AutoBanListPanel.
+ *
+ * An entry matches a whole message, or (match "contains") a phrase
+ * anywhere in one, in both cases ignoring case and spacing. */
 export function useAutoBan<M extends AutoBanMessage>(options: UseAutoBanOptions<M>): AutoBanEntry[] {
   const { platform, channel, enabled, messages } = options;
   const entries = useAutoBanList({ platform, channel }, enabled);
-  const keys = useMemo(() => new Set(entries.map((e) => normalizeBanText(e.text))), [entries]);
+  const rules = useMemo(
+    () => entries.map((e) => ({ ...e, key: normalizeBanText(e.text) })).filter((e) => e.key),
+    [entries],
+  );
 
   // Kept in a ref so callbacks recreated every render don't re-run the
   // matching effect below.
@@ -232,7 +259,7 @@ export function useAutoBan<M extends AutoBanMessage>(options: UseAutoBanOptions<
     // seq restarts when the chat log is rebuilt.
     const from = newest.seq < lastSeq.current ? 0 : lastSeq.current;
     lastSeq.current = newest.seq;
-    if (!enabled || keys.size === 0) return;
+    if (!enabled || rules.length === 0) return;
 
     const opts = optionsRef.current;
     const now = Date.now();
@@ -241,10 +268,23 @@ export function useAutoBan<M extends AutoBanMessage>(options: UseAutoBanOptions<
       if (m.system || m.deleted || m.mod || m.broadcaster) continue;
       if (now - m.timestamp > MAX_MESSAGE_AGE_MS) continue;
       if (opts.isEligible && !opts.isEligible(m)) continue;
-      if (!keys.has(normalizeBanText(m.text))) continue;
+      const text = normalizeBanText(m.text);
+      const matching = rules.filter((r) =>
+        r.match === "contains" ? text.includes(r.key) : text === r.key,
+      );
+      if (matching.length === 0) continue;
 
       const { userId, username } = opts.target(m);
       if (handled.current.has(userId)) continue;
+      // A first-message entry only counts if this is the chatter's
+      // opener — as far as this dashboard can tell, which is the chat
+      // it currently holds (system rows are notices, not messages).
+      if (matching.every((r) => r.firstMessageOnly)) {
+        const spokeBefore = messages
+          .slice(0, i)
+          .some((prior) => !prior.system && opts.target(prior).userId === userId);
+        if (spokeBefore) continue;
+      }
       handled.current.add(userId);
 
       opts
@@ -262,7 +302,7 @@ export function useAutoBan<M extends AutoBanMessage>(options: UseAutoBanOptions<
           ),
         );
     }
-  }, [messages, keys, enabled]);
+  }, [messages, rules, enabled]);
 
   return entries;
 }

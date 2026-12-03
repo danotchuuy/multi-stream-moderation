@@ -218,3 +218,30 @@ export async function unbanKickChatter(channel: string, userId: number): Promise
     throw new Error(await readErrorMessage(res, `unban failed: ${res.status}`));
   }
 }
+
+/** Notes in the server's chat record that this dashboard flagged a
+ * chatter as a possible bot ("flag"), or that a moderator dismissed the
+ * flag ("notbot") — see handleKickBotFlag in
+ * internal/server/handlers_kick.go. Nothing happens on Kick itself;
+ * this is only how the flag is being evaluated. */
+export async function reportKickBotFlag(
+  channel: string,
+  verdict: "flag" | "notbot",
+  suspect: {
+    userId: number;
+    username: string;
+    messageId: string;
+    text: string;
+    score: number;
+    reasons: string[];
+  },
+): Promise<void> {
+  const res = await fetch("/api/kick/bot-flags", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ channel, verdict, ...suspect }),
+  });
+  if (!res.ok) {
+    throw new Error(await readErrorMessage(res, `could not record the flag: ${res.status}`));
+  }
+}

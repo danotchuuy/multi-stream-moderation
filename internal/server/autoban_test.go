@@ -35,13 +35,13 @@ func TestAutoBanStopsSuggestingOnceListedOrDismissed(t *testing.T) {
 	const scope = "kick:1:somechannel"
 
 	s.recordBan(scope, "spam one", []string{"u1", "u2"})
-	if _, err := s.add(scope, "spam one"); err != nil {
+	if _, err := s.add(scope, autoBanEntry{Text: "spam one"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, suggest := s.recordBan(scope, "spam one", []string{"u3"}); suggest {
 		t.Error("a message already on the list should not be suggested")
 	}
-	if entries, _ := s.add(scope, "SPAM  one"); len(entries) != 1 {
+	if entries, _ := s.add(scope, autoBanEntry{Text: "SPAM  one"}); len(entries) != 1 {
 		t.Errorf("adding the same message twice left %d entries, want 1", len(entries))
 	}
 
@@ -52,7 +52,7 @@ func TestAutoBanStopsSuggestingOnceListedOrDismissed(t *testing.T) {
 	}
 
 	// Removing an entry shouldn't immediately re-offer it.
-	if entries := s.remove(scope, "spam one"); len(entries) != 0 {
+	if entries := s.remove(scope, "spam one", autoBanMatchExact); len(entries) != 0 {
 		t.Errorf("after remove: %d entries, want 0", len(entries))
 	}
 	if _, suggest := s.recordBan(scope, "spam one", []string{"u4"}); suggest {
@@ -66,7 +66,7 @@ func TestAutoBanStorePersists(t *testing.T) {
 
 	s := newAutoBanStore(path)
 	s.recordBan(scope, "spam", []string{"u1"})
-	if _, err := s.add(scope, "listed spam"); err != nil {
+	if _, err := s.add(scope, autoBanEntry{Text: "listed spam"}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -76,5 +76,29 @@ func TestAutoBanStorePersists(t *testing.T) {
 	}
 	if count, suggest := reloaded.recordBan(scope, "spam", []string{"u2"}); count != 2 || !suggest {
 		t.Errorf("after reload: got (%d, %v), want (2, true)", count, suggest)
+	}
+}
+
+func TestAutoBanContainsAndFirstMessageEntries(t *testing.T) {
+	s := newAutoBanStore("")
+	const scope = "kick:1:somechannel"
+
+	// The same text can be on the list both ways.
+	s.add(scope, autoBanEntry{Text: "viewer counts"})
+	entries, _ := s.add(scope, autoBanEntry{Text: "Viewer  Counts", Match: autoBanMatchContains})
+	if len(entries) != 2 || entries[1].Match != autoBanMatchContains {
+		t.Fatalf("entries = %+v, want an exact and a contains entry", entries)
+	}
+
+	// Adding an entry again updates its first-message setting in place.
+	entries, _ = s.add(scope, autoBanEntry{Text: "viewer counts", FirstMessageOnly: true})
+	if len(entries) != 2 || !entries[0].FirstMessageOnly || entries[1].FirstMessageOnly {
+		t.Fatalf("entries = %+v, want only the exact entry marked first-message", entries)
+	}
+
+	// Removing one leaves the other.
+	entries = s.remove(scope, "viewer counts", autoBanMatchContains)
+	if len(entries) != 1 || entries[0].Match != autoBanMatchExact {
+		t.Fatalf("after remove: %+v, want only the exact entry", entries)
 	}
 }

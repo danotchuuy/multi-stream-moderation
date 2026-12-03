@@ -199,11 +199,13 @@ export function YouTubeChatPanel({
         />
       </div>
 
-      <AutoBanListPanel
-        scope={{ platform: "youtube", channel: broadcasterChannelId }}
-        entries={autoBanEntries}
-        onError={setActionError}
-      />
+      {canModerate && (
+        <AutoBanListPanel
+          scope={{ platform: "youtube", channel: broadcasterChannelId }}
+          entries={autoBanEntries}
+          onError={setActionError}
+        />
+      )}
     </>
   );
 }

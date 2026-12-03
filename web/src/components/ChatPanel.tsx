@@ -259,11 +259,13 @@ export function ChatPanel({
         <TwitchSpamGroupsPanel channel={channel} groups={spamGroups} onError={setActionError} />
       )}
 
-      <AutoBanListPanel
-        scope={{ platform: "twitch", channel }}
-        entries={autoBanEntries}
-        onError={setActionError}
-      />
+      {canModerate && (
+        <AutoBanListPanel
+          scope={{ platform: "twitch", channel }}
+          entries={autoBanEntries}
+          onError={setActionError}
+        />
+      )}
     </>
   );
 }

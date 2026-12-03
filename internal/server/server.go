@@ -354,6 +354,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/kick/bans", s.handleBanKickUser)
 	s.mux.HandleFunc("POST /api/kick/timeouts", s.handleTimeoutKickUser)
 	s.mux.HandleFunc("DELETE /api/kick/bans", s.handleUnbanKickUser)
+	s.mux.HandleFunc("POST /api/kick/bot-flags", s.handleKickBotFlag)
 	// Called by Kick's servers, not the browser — no session cookie, no
 	// CORS involved; authenticated instead via RSA signature (see
 	// kick_webhooks.go).

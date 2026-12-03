@@ -29,6 +29,15 @@ const (
 	// autoBanMaxUsersPerRecord bounds the chatters remembered per
 	// message — only enough to tell "more than one" reliably.
 	autoBanMaxUsersPerRecord = 20
+	// autoBanMinContainsLength is the shortest phrase (not counting
+	// spaces) a "contains" entry may have: anything shorter turns up
+	// inside ordinary words.
+	autoBanMinContainsLength = 4
+
+	// autoBanMatchExact (the default, stored as "") matches a whole
+	// message; autoBanMatchContains matches the phrase anywhere in one.
+	autoBanMatchExact    = ""
+	autoBanMatchContains = "contains"
 )
 
 // autoBanEntry is one message on an auto-ban list: anyone who posts it
@@ -36,6 +45,12 @@ const (
 type autoBanEntry struct {
 	Text    string `json:"text"`
 	AddedAt int64  `json:"addedAt"`
+	// Match is autoBanMatchExact or autoBanMatchContains.
+	Match string `json:"match,omitempty"`
+	// FirstMessageOnly limits the entry to a chatter's first message in
+	// the chat — for lines that are harmless from a regular but a
+	// reliable tell as an opener, like a spam bot's stock greeting.
+	FirstMessageOnly bool `json:"firstMessageOnly,omitempty"`
 }
 
 // autoBanRecord remembers who a moderator has banned over one message.
@@ -113,9 +128,11 @@ func (s *autoBanStore) listLocked(scope string) *autoBanList {
 	return list
 }
 
-func (l *autoBanList) has(key string) bool {
+// has reports whether the list already holds an entry for key (a
+// normalized text) with the given match mode.
+func (l *autoBanList) has(key, match string) bool {
 	for _, e := range l.Entries {
-		if normalizeAutoBanText(e.Text) == key {
+		if e.Match == match && normalizeAutoBanText(e.Text) == key {
 			return true
 		}
 	}
@@ -189,28 +206,39 @@ func (s *autoBanStore) recordBan(scope, text string, userIDs []string) (count in
 
 	s.saveLocked()
 	count = len(rec.UserIDs)
-	return count, count >= autoBanSuggestThreshold && !rec.Dismissed && !list.has(key)
+	return count, count >= autoBanSuggestThreshold && !rec.Dismissed && !list.has(key, autoBanMatchExact)
 }
 
 var errAutoBanListFull = errors.New("the auto-ban list is full — remove an entry first")
 
-func (s *autoBanStore) add(scope, text string) ([]autoBanEntry, error) {
-	key := normalizeAutoBanText(text)
+// add puts entry on the list. An entry for the same text and match
+// mode that's already there is updated in place (its first-message
+// setting can change) rather than duplicated.
+func (s *autoBanStore) add(scope string, entry autoBanEntry) ([]autoBanEntry, error) {
+	key := normalizeAutoBanText(entry.Text)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	list := s.listLocked(scope)
-	if !list.has(key) {
+	updated := false
+	for i, e := range list.Entries {
+		if e.Match == entry.Match && normalizeAutoBanText(e.Text) == key {
+			list.Entries[i].FirstMessageOnly = entry.FirstMessageOnly
+			updated = true
+		}
+	}
+	if !updated {
 		if len(list.Entries) >= autoBanMaxEntries {
 			return nil, errAutoBanListFull
 		}
-		list.Entries = append(list.Entries, autoBanEntry{Text: text, AddedAt: time.Now().UnixMilli()})
-		s.saveLocked()
+		entry.AddedAt = time.Now().UnixMilli()
+		list.Entries = append(list.Entries, entry)
 	}
+	s.saveLocked()
 	return append([]autoBanEntry{}, list.Entries...), nil
 }
 
-func (s *autoBanStore) remove(scope, text string) []autoBanEntry {
+func (s *autoBanStore) remove(scope, text, match string) []autoBanEntry {
 	key := normalizeAutoBanText(text)
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -218,14 +246,14 @@ func (s *autoBanStore) remove(scope, text string) []autoBanEntry {
 	list := s.listLocked(scope)
 	kept := list.Entries[:0]
 	for _, e := range list.Entries {
-		if normalizeAutoBanText(e.Text) != key {
+		if e.Match != match || normalizeAutoBanText(e.Text) != key {
 			kept = append(kept, e)
 		}
 	}
 	list.Entries = kept
 	// Taking a message off the list is the moderator saying they don't
 	// want it auto-banned, so don't turn around and suggest it again.
-	if rec := list.Records[key]; rec != nil {
+	if rec := list.Records[key]; rec != nil && match == autoBanMatchExact {
 		rec.Dismissed = true
 	}
 	s.saveLocked()
@@ -303,6 +331,10 @@ type autoBanRequestDTO struct {
 	// UserIDs is only read when recording a ban: the chatters banned
 	// over Text.
 	UserIDs []string `json:"userIds,omitempty"`
+	// Match and FirstMessageOnly describe an entry being added (and
+	// Match the one being removed); see autoBanEntry.
+	Match            string `json:"match,omitempty"`
+	FirstMessageOnly bool   `json:"firstMessageOnly,omitempty"`
 }
 
 type autoBanListDTO struct {
@@ -333,6 +365,20 @@ func (s *Server) decodeAutoBanRequest(w http.ResponseWriter, r *http.Request) (s
 	}
 	if len([]rune(req.Text)) > autoBanMaxTextLength {
 		http.Error(w, "text is too long", http.StatusBadRequest)
+		return "", req, false
+	}
+	switch req.Match {
+	case autoBanMatchExact:
+	case "exact":
+		req.Match = autoBanMatchExact
+	case autoBanMatchContains:
+		letters := strings.ReplaceAll(normalizeAutoBanText(req.Text), " ", "")
+		if len([]rune(letters)) < autoBanMinContainsLength {
+			http.Error(w, "a phrase to look for inside messages needs at least 4 characters", http.StatusBadRequest)
+			return "", req, false
+		}
+	default:
+		http.Error(w, "unknown match type", http.StatusBadRequest)
 		return "", req, false
 	}
 	return scope, req, true
@@ -368,7 +414,7 @@ func (s *Server) handleAddAutoBanEntry(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	entries, err := s.autoBan.add(scope, req.Text)
+	entries, err := s.autoBan.add(scope, autoBanEntry{Text: req.Text, Match: req.Match, FirstMessageOnly: req.FirstMessageOnly})
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusConflict)
 		return
@@ -381,7 +427,7 @@ func (s *Server) handleRemoveAutoBanEntry(w http.ResponseWriter, r *http.Request
 	if !ok {
 		return
 	}
-	writeJSON(w, autoBanListDTO{Entries: s.autoBan.remove(scope, req.Text)})
+	writeJSON(w, autoBanListDTO{Entries: s.autoBan.remove(scope, req.Text, req.Match)})
 }
 
 // handleDismissAutoBanSuggestion records that the moderator doesn't

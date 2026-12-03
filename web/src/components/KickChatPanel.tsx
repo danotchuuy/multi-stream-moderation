@@ -10,7 +10,11 @@ import {
   sendKickChatMessage,
   unbanKickChatter,
 } from "../lib/kickApi";
-import { useAutoBan } from "../lib/autoBan";
+import { noteBanMessage, useAutoBan } from "../lib/autoBan";
+import type { BotSuspect } from "../lib/botSuspicion";
+import { recordBan } from "../lib/moderationActionsStore";
+import { useKickBotSuspects } from "../lib/useKickBotSuspects";
+import { KickBotSuspectsPanel } from "./KickBotSuspectsPanel";
 import { AutoBanListPanel } from "./AutoBanListPanel";
 import { KickModerationControls } from "./KickModerationControls";
 import { KickSpamGroupsPanel } from "./KickSpamGroupsPanel";
@@ -65,6 +69,33 @@ export function KickChatPanel({
   // moderation controls, so they're never all shown at once.
   const [openCardFor, setOpenCardFor] = useState<string | null>(null);
   const { ref: chatLogRef, onScroll } = useAutoScroll(messages);
+  const { suspects, dismiss: dismissSuspect } = useKickBotSuspects(channel, messages, canModerate);
+  const openSuspects = [...suspects.values()].filter((s) => !s.banned);
+  const [banningSuspect, setBanningSuspect] = useState<number | null>(null);
+
+  // The one-click ban offered on a flagged chatter, from the chat log
+  // or the "Possible bots" panel. Same call, Undo toast and bookkeeping
+  // as a ban from the user card.
+  const banSuspect = async (suspect: BotSuspect<number>) => {
+    setBanningSuspect(suspect.userId);
+    try {
+      await banKickChatter(channel, suspect.userId, suspect.username, undefined, {
+        id: suspect.messageId,
+        text: suspect.text,
+      });
+      recordBan(
+        { platform: "kick", scope: channel, userId: String(suspect.userId), username: suspect.username },
+        "ban",
+        () => unbanKickChatter(channel, suspect.userId),
+      );
+      noteBanMessage({ platform: "kick", channel }, suspect.text, [String(suspect.userId)]);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "ban failed");
+    } finally {
+      setBanningSuspect(null);
+    }
+  };
+
   const autoBanEntries = useAutoBan({
     platform: "kick",
     channel,
@@ -143,6 +174,25 @@ export function KickChatPanel({
                   >
                     {m.username}
                   </button>
+                  {suspects.has(m.userId) && !m.deleted && (
+                    <>
+                      <span
+                        className="chat-tag chat-tag-bot"
+                        title={`Possible bot: ${suspects.get(m.userId)!.reasons.join(", ")}`}
+                      >
+                        bot?
+                      </span>
+                      <button
+                        type="button"
+                        className="mod-button mod-button-danger chat-quick-ban"
+                        disabled={banningSuspect === m.userId}
+                        title={`Ban ${m.username}`}
+                        onClick={() => banSuspect(suspects.get(m.userId)!)}
+                      >
+                        Ban
+                      </button>
+                    </>
+                  )}
                   <span className="chat-text">
                     {m.deleted ? (
                       "message deleted"
@@ -218,11 +268,15 @@ export function KickChatPanel({
         />
       )}
 
-      <AutoBanListPanel
-        scope={{ platform: "kick", channel }}
-        entries={autoBanEntries}
-        onError={setActionError}
-      />
+      <KickBotSuspectsPanel suspects={openSuspects} onBan={banSuspect} onDismiss={dismissSuspect} />
+
+      {canModerate && (
+        <AutoBanListPanel
+          scope={{ platform: "kick", channel }}
+          entries={autoBanEntries}
+          onError={setActionError}
+        />
+      )}
     </>
   );
 }
